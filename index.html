@@ -85,7 +85,7 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
 
 var scene=new THREE.Scene();
-scene.fog=new THREE.Fog(0xa8cdea,520,1850); /* farther fog so distant hills stay visible in aerial view */
+scene.fog=new THREE.Fog(0xa8cdea,550,1500); /* no hills: fog only softens the far ground edge, campus stays clear */
 var camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.5,2200); /* tighter depth range: less z-fighting flicker */
 
 /* sky gradient dome */
@@ -496,18 +496,7 @@ var lampHeads=[],lampLights=[];
   }
 })();
 
-/* hills + clouds */
-(function(){
-  var hillM=mat(0x4a7d4f,1),hillM2=mat(0x5d8f5a,1);
-    /* hills pushed well outside campus: cone bases stay >=260 units clear of the
-     campus rectangle in every direction, so at walking height no slope can
-     cross in front of a building (old cones overlapped the campus itself) */
-  [[-760,-620,360,185],[720,-680,390,205],[-80,-920,440,230],[-920,60,370,175],[960,120,390,190],[-700,760,400,170],[760,800,420,180],[140,-1080,480,260],[-1080,-420,420,210],[1080,-380,430,215],[-240,1020,460,190],[420,980,430,175]]
-  .forEach(function(h,i){
-    var hill=new THREE.Mesh(new THREE.ConeGeometry(h[2],h[3],9),i%2?hillM:hillM2);
-    hill.position.set(h[0],h[3]/2-6,h[1]); scene.add(hill);
-  });
-})();
+/* clouds (hills removed at user's request) */
 var clouds=[];
 (function(){
   var cm=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1,transparent:true,opacity:0.92,flatShading:true});
