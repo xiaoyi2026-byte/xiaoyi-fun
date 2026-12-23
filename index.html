@@ -20,6 +20,13 @@
   #joy{position:fixed;left:22px;bottom:26px;width:118px;height:118px;border-radius:50%;z-index:20;display:none;background:rgba(10,25,47,.35);border:1.5px solid rgba(255,255,255,.45);touch-action:none}
   #joy.show{display:block}
   #joyKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;background:rgba(255,209,102,.85);border:1.5px solid rgba(255,255,255,.7)}
+  #walkPanel{right:16px;bottom:26px;width:190px;padding:10px 14px 12px;display:none;z-index:20}
+  #walkPanel.show{display:block}
+  #walkPanel .row{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px}
+  #walkPanel .row:first-child{margin-top:0}
+  #walkPanel label{flex:0 0 34px;opacity:.92}
+  #walkPanel output{flex:0 0 40px;text-align:right;font-variant-numeric:tabular-nums}
+  #walkPanel input[type=range]{flex:1;min-width:0;height:28px;accent-color:#ffd166;touch-action:none;cursor:pointer}
   @media(max-width:640px){
     #title{left:8px;right:8px;top:8px;padding:8px 12px}
     #title h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -27,6 +34,7 @@
     #buttons{left:8px;right:8px;top:78px;max-width:none;padding:7px;gap:6px;justify-content:center}
     #buttons button{padding:6px 11px;font-size:12px}
     #hint{display:none}
+    #walkPanel{right:10px;bottom:22px;width:158px;padding:8px 11px 10px}
   }
 </style>
 </head>
@@ -45,6 +53,10 @@
   <button id="nightBtn">夜晚</button>
 </div>
 <div id="joy"><div id="joyKnob"></div></div>
+<div class="panel" id="walkPanel">
+  <div class="row"><label for="fovRange">视野</label><input id="fovRange" type="range" min="50" max="100" step="1" value="60"><output id="fovVal">60°</output></div>
+  <div class="row"><label for="spdRange">速度</label><input id="spdRange" type="range" min="0.5" max="3" step="0.1" value="1"><output id="spdVal">1.0x</output></div>
+</div>
 <div class="panel" id="hint">拖动旋转 · 滚轮缩放 · 步行模式下 WASD 移动、拖动看方向</div>
 
 <script>
@@ -559,7 +571,34 @@ function updatePeople(dt,now){
 /* ============ controls: orbit / walk ============ */
 var mode='orbit';
 var orbit={target:new THREE.Vector3(15,8,0),theta:0.65,phi:0.95,radius:470};
-var walk={pos:new THREE.Vector3(-72,3.4,140),yaw:2.6,pitch:-0.02};
+var walk={pos:new THREE.Vector3(-72,0,140),yaw:2.6,pitch:0.34,dist:17,face:2.6,phase:0,moving:0};
+var walkFov=60,walkSpeedMul=1,targetDist=null;
+/* visible player character for third-person walk mode */
+var player=(function(){
+  var g=new THREE.Group();
+  var skin=mat(0xf2c9a0),shirt=mat(0xd84a4a),pants=mat(0x2b3a55),hairM=mat(0x2b2b2b),shoe=mat(0xf2f2f2);
+  var body=new THREE.Mesh(new THREE.CapsuleGeometry(0.88,1.55,4,12),shirt);
+  body.position.y=2.45; body.castShadow=true; g.add(body);
+  var pack=box(1.15,1.5,0.55,mat(0xf2c14e),0,2.6,-0.95,g); /* backpack behind (-z local) */
+  var head=new THREE.Mesh(new THREE.SphereGeometry(0.74,16,12),skin);
+  head.position.y=4.35; head.castShadow=true; g.add(head);
+  var hair=new THREE.Mesh(new THREE.SphereGeometry(0.79,16,10,0,Math.PI*2,0,Math.PI*0.55),hairM);
+  hair.position.y=4.48; g.add(hair);
+  var cap=box(0.95,0.16,0.7,mat(0xffd166),0,4.78,0.72,g); /* cap brim facing +z (move dir) */
+  function limb(x,y,len,w,material){
+    var pivot=new THREE.Group(); pivot.position.set(x,y,0); g.add(pivot);
+    var m=new THREE.Mesh(boxGeo,material); m.scale.set(w,len,w);
+    m.position.y=-len/2; m.castShadow=true; pivot.add(m); return pivot;
+  }
+  var legL=limb(-0.42,1.62,1.55,0.52,pants), legR=limb(0.42,1.62,1.55,0.52,pants);
+  var armL=limb(-1.12,3.25,1.45,0.42,shirt), armR=limb(1.12,3.25,1.45,0.42,shirt);
+  [legL,legR].forEach(function(leg){
+    var s=new THREE.Mesh(boxGeo,shoe); s.scale.set(0.55,0.28,0.95);
+    s.position.set(0,-1.55,0.18); s.castShadow=true; leg.add(s);
+  });
+  g.visible=false; scene.add(g);
+  return {g:g,legL:legL,legR:legR,armL:armL,armR:armR};
+})();
 var tween=null;
 function applyOrbit(){
   var sp=Math.sin(orbit.phi),y=Math.cos(orbit.phi);
@@ -570,12 +609,17 @@ function applyOrbit(){
   camera.lookAt(orbit.target);
 }
 function applyWalk(){
-  camera.position.copy(walk.pos);
-  var look=new THREE.Vector3(
-    walk.pos.x+Math.sin(walk.yaw)*Math.cos(walk.pitch),
-    walk.pos.y+Math.sin(walk.pitch),
-    walk.pos.z+Math.cos(walk.yaw)*Math.cos(walk.pitch));
-  camera.lookAt(look);
+  /* third-person: camera behind/above player, looking at player.
+     forward (view dir on ground) f=(sin yaw, cos yaw); camera sits at pos - f*dist */
+  var fx=Math.sin(walk.yaw),fz=Math.cos(walk.yaw);
+  var hd=walk.dist*Math.cos(walk.pitch);
+  camera.position.set(walk.pos.x-fx*hd,walk.pos.y+2.2+walk.dist*Math.sin(walk.pitch),walk.pos.z-fz*hd);
+  camera.lookAt(walk.pos.x,walk.pos.y+3.4,walk.pos.z);
+  player.g.position.set(walk.pos.x,walk.pos.y+Math.abs(Math.sin(walk.phase))*0.16*walk.moving,walk.pos.z);
+  player.g.rotation.y=walk.face;
+  var swing=Math.sin(walk.phase)*0.65*walk.moving;
+  player.legL.rotation.x=swing; player.legR.rotation.x=-swing;
+  player.armL.rotation.x=-swing*0.85; player.armR.rotation.x=swing*0.85;
 }
 var VIEWS={
   gate:{target:[-50,10,112],theta:0.7,phi:1.15,radius:150},
@@ -597,10 +641,26 @@ function setMode(m){
   mode=m;
   modeBtn.textContent=m==='orbit'?'步行模式':'俯瞰模式';
   modeBtn.classList.toggle('on',m==='walk');
-  if(m==='walk'){walk.pos.set(-72,3.4,140);walk.yaw=2.6;walk.pitch=-0.02;}
+  if(m==='walk'){walk.pos.set(-72,0,140);walk.yaw=2.6;walk.face=2.6;walk.pitch=0.34;walk.dist=17;targetDist=null;walk.moving=0;}
+  player.g.visible=(m==='walk');
+  camera.fov=(m==='walk')?walkFov:55; camera.updateProjectionMatrix();
   document.getElementById('joy').classList.toggle('show',m==='walk'&&isMobile);
+  document.getElementById('walkPanel').classList.toggle('show',m==='walk');
 }
 modeBtn.addEventListener('click',function(){setMode(mode==='orbit'?'walk':'orbit');});
+/* walk settings: FOV + speed sliders, apply immediately */
+(function(){
+  var fov=document.getElementById('fovRange'),spd=document.getElementById('spdRange');
+  fov.addEventListener('input',function(){
+    walkFov=+fov.value;
+    document.getElementById('fovVal').textContent=walkFov+'°';
+    if(mode==='walk'){camera.fov=walkFov;camera.updateProjectionMatrix();}
+  });
+  spd.addEventListener('input',function(){
+    walkSpeedMul=+spd.value;
+    document.getElementById('spdVal').textContent=walkSpeedMul.toFixed(1)+'x';
+  });
+})();
 
 /* day / night */
 var night=false;
@@ -657,6 +717,9 @@ el.addEventListener('pointermove',function(e){
     if(d>0&&pinchD>0&&mode==='orbit'){
       var base=targetRadius==null?orbit.radius:targetRadius;
       targetRadius=Math.max(45,Math.min(900,base*pinchD/d)); /* smoothed in loop, no per-event jump */
+    }else if(d>0&&pinchD>0&&mode==='walk'){
+      var bd=targetDist==null?walk.dist:targetDist;
+      targetDist=Math.max(8,Math.min(34,bd*pinchD/d));
     }
     if(d>0)pinchD=d;
     return; /* pinch never rotates: this was the flicker/jitter source */
@@ -668,14 +731,14 @@ el.addEventListener('pointermove',function(e){
     orbit.theta-=dx*0.005;
     orbit.phi=Math.max(0.16,Math.min(1.48,orbit.phi-dy*0.005));
   }else{
-    walk.yaw-=dx*0.004;
-    walk.pitch=Math.max(-1.1,Math.min(1.1,walk.pitch-dy*0.004));
+    walk.yaw-=dx*0.0045; /* orbit camera around player */
+    walk.pitch=Math.max(0.05,Math.min(1.15,walk.pitch+dy*0.004));
   }
 });
 el.addEventListener('wheel',function(e){
   e.preventDefault(); tween=null;
   if(mode==='orbit')orbit.radius=Math.max(45,Math.min(900,orbit.radius*(1+Math.sign(e.deltaY)*0.09)));
-  else walk.pos.y=Math.max(2,Math.min(60,walk.pos.y-Math.sign(e.deltaY)*2));
+  else{targetDist=null;walk.dist=Math.max(8,Math.min(34,walk.dist+Math.sign(e.deltaY)*1.6));}
 },{passive:false});
 
 /* virtual joystick (mobile walk mode); desktop uses WASD */
@@ -691,7 +754,10 @@ var joyVec={x:0,y:0};
     var r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
     var dx=e.clientX-cx,dy=e.clientY-cy,len=Math.hypot(dx,dy),max=38;
     if(len>max){dx*=max/len;dy*=max/len;len=max;}
-    setKnob(dx,dy); joyVec.x=dx/max; joyVec.y=dy/max;
+    setKnob(dx,dy);
+    var nx=dx/max,ny=dy/max,nl=Math.hypot(nx,ny);
+    if(nl<0.1){joyVec.x=0;joyVec.y=0;} /* deadzone: no drift */
+    else{var s=Math.min(1,(nl-0.1)/0.9)/nl; joyVec.x=nx*s; joyVec.y=ny*s;}
   }
 })();
 
@@ -729,19 +795,30 @@ function animate(){
     if(tween.t>=1)tween=null;
   }
   if(mode==='walk'){
-    var sp=(keys.ShiftLeft||keys.ShiftRight)?46:19;
-    var fx=Math.sin(walk.yaw),fz=Math.cos(walk.yaw);
-    var rx=Math.cos(walk.yaw),rz=-Math.sin(walk.yaw);
-    if(keys.KeyW){walk.pos.x+=fx*sp*dt;walk.pos.z+=fz*sp*dt;}
-    if(keys.KeyS){walk.pos.x-=fx*sp*dt;walk.pos.z-=fz*sp*dt;}
-    if(keys.KeyA){walk.pos.x-=rx*sp*dt;walk.pos.z-=rz*sp*dt;}
-    if(keys.KeyD){walk.pos.x+=rx*sp*dt;walk.pos.z+=rz*sp*dt;}
-    if(joyVec.x||joyVec.y){ /* joystick: up = forward along view yaw */
-      walk.pos.x+=(fx*-joyVec.y+rx*joyVec.x)*sp*dt;
-      walk.pos.z+=(fz*-joyVec.y+rz*joyVec.x)*sp*dt;
+    if(targetDist!=null){ /* ease pinch camera distance */
+      walk.dist+=(targetDist-walk.dist)*0.35;
+      if(Math.abs(targetDist-walk.dist)<0.05){walk.dist=targetDist;targetDist=null;}
     }
+    var sp=19*walkSpeedMul*((keys.ShiftLeft||keys.ShiftRight)?2.2:1);
+    /* camera-relative ground axes: forward f, right r = f rotated -90deg (exact screen right) */
+    var fx=Math.sin(walk.yaw),fz=Math.cos(walk.yaw);
+    var rx=-Math.cos(walk.yaw),rz=Math.sin(walk.yaw);
+    var ix=((keys.KeyD?1:0)-(keys.KeyA?1:0))+joyVec.x;   /* + = screen right */
+    var iz=((keys.KeyW?1:0)-(keys.KeyS?1:0))-joyVec.y;   /* + = screen forward (stick up) */
+    var il=Math.hypot(ix,iz);
+    if(il>1){ix/=il;iz/=il;il=1;} /* diagonal never faster than straight */
+    var mx=fx*iz+rx*ix, mz=fz*iz+rz*ix;
+    walk.pos.x+=mx*sp*dt;
+    walk.pos.z+=mz*sp*dt;
     walk.pos.x=Math.max(-260,Math.min(260,walk.pos.x));
     walk.pos.z=Math.max(-240,Math.min(280,walk.pos.z));
+    walk.moving+=(Math.min(1,il)-walk.moving)*Math.min(1,dt*10); /* ease anim in/out */
+    if(il>0.01){
+      walk.phase+=dt*sp*0.42*Math.min(1,il+0.3);
+      var want=Math.atan2(mx,mz); /* face exact move direction, shortest-arc smooth turn */
+      var diff=Math.atan2(Math.sin(want-walk.face),Math.cos(want-walk.face));
+      walk.face+=diff*Math.min(1,dt*12);
+    }
     applyWalk();
   }else{
     if(targetRadius!=null){ /* ease pinch zoom instead of snapping per touch event */
