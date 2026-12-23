@@ -85,7 +85,7 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
 
 var scene=new THREE.Scene();
-scene.fog=new THREE.Fog(0xa8cdea,420,1100);
+scene.fog=new THREE.Fog(0xa8cdea,520,1850); /* farther fog so distant hills stay visible in aerial view */
 var camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.5,2200); /* tighter depth range: less z-fighting flicker */
 
 /* sky gradient dome */
@@ -167,7 +167,7 @@ function label(text,x,y,z,scale){
 }
 
 /* ============ ground, roads, plaza (layout per aerial photos) ============ */
-var ground=new THREE.Mesh(new THREE.PlaneGeometry(2600,2600),mat(0x4e8f43,1));
+var ground=new THREE.Mesh(new THREE.PlaneGeometry(3600,3600),mat(0x4e8f43,1));
 ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
 flat(430,360,MAT.grass,10,0,0.05);
 flat(15,330,MAT.road,-58,0,0.16);                /* west road past dorm */
@@ -499,7 +499,10 @@ var lampHeads=[],lampLights=[];
 /* hills + clouds */
 (function(){
   var hillM=mat(0x4a7d4f,1),hillM2=mat(0x5d8f5a,1);
-  [[-430,-380,340,190],[380,-430,400,220],[-60,-560,520,260],[-560,40,360,180],[580,80,380,190],[-380,470,420,170],[430,500,440,180],[120,-700,560,300]]
+    /* hills pushed well outside campus: cone bases stay >=260 units clear of the
+     campus rectangle in every direction, so at walking height no slope can
+     cross in front of a building (old cones overlapped the campus itself) */
+  [[-760,-620,360,185],[720,-680,390,205],[-80,-920,440,230],[-920,60,370,175],[960,120,390,190],[-700,760,400,170],[760,800,420,180],[140,-1080,480,260],[-1080,-420,420,210],[1080,-380,430,215],[-240,1020,460,190],[420,980,430,175]]
   .forEach(function(h,i){
     var hill=new THREE.Mesh(new THREE.ConeGeometry(h[2],h[3],9),i%2?hillM:hillM2);
     hill.position.set(h[0],h[3]/2-6,h[1]); scene.add(hill);
