@@ -42,7 +42,7 @@
 <div id="app"></div>
 <div class="panel" id="title">
   <h1>重庆市万州熊家中学暨商贸中专</h1>
-  <p>3D 校园漫游 · 按航拍照片还原</p>
+  <p>3D 校园漫游 · 2026-12-26 无人机照片真比例重建</p>
 </div>
 <div class="panel" id="buttons">
   <button data-view="gate">校门</button>
@@ -72,509 +72,312 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-/* ============ renderer / scene ============ */
+/* ===== True-scale rebuild 2026-12-26 from 13 drone photos. 1 unit = 1 metre.
+   Ruler: standard 400m track, outer field approx 170 x 90 m. Floor height 3.6m.
+   Estimates: south long bldg 110x18x21m(6F); east bldg 18x95x21m(6F);
+   NE white tower 46x28x29m(8F); Lide/Pujiao 52x20x18m(5F);
+   Shuren courtyard outer 56x40x18m(5F); teacher dorm 56x16x22m(6F+rust canopy);
+   canteen Zhixin 42x22x11m(2F+gable); stage platform 34x12m, screen 26x7m;
+   terraces 3 levels +2/+4.5/+7m. No people/NPCs per Nathan; player only. ===== */
 var app=document.getElementById('app');
 var isMobile=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||'ontouchstart' in window||/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 var renderer=new THREE.WebGLRenderer({antialias:!isMobile,powerPreference:'high-performance',stencil:false});
 var basePR=Math.min(window.devicePixelRatio||1,isMobile?1.25:2);
-renderer.setPixelRatio(basePR);
-renderer.setSize(innerWidth,innerHeight);
-renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=isMobile?THREE.PCFShadowMap:THREE.PCFSoftShadowMap; /* PCF much cheaper on mobile GPUs */
-renderer.shadowMap.autoUpdate=false; /* shadows refreshed on demand in loop (paused while pinching) */
-renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.setPixelRatio(basePR); renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=isMobile?THREE.PCFShadowMap:THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false; renderer.outputColorSpace=THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
-
-var scene=new THREE.Scene();
-scene.fog=new THREE.Fog(0xa8cdea,550,1500); /* no hills: fog only softens the far ground edge, campus stays clear */
-var camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.5,2200); /* tighter depth range: less z-fighting flicker */
-
-/* sky gradient dome */
+var scene=new THREE.Scene(); scene.fog=new THREE.Fog(0xa8cdea,600,1600);
+var camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.5,2400);
 var skyUni={top:{value:new THREE.Color(0x3d8fd1)},mid:{value:new THREE.Color(0x9fd0f2)},bot:{value:new THREE.Color(0xe8f4fc)}};
-var sky=new THREE.Mesh(new THREE.SphereGeometry(1400,isMobile?16:24,isMobile?10:14),new THREE.ShaderMaterial({
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1500,isMobile?16:24,isMobile?10:14),new THREE.ShaderMaterial({
   side:THREE.BackSide,depthWrite:false,fog:false,uniforms:skyUni,
   vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 bot;varying vec3 vP;'+
-    'void main(){float h=normalize(vP).y;vec3 c=h>0.18?mix(mid,top,smoothstep(0.18,0.75,h)):mix(bot,mid,smoothstep(-0.08,0.18,h));gl_FragColor=vec4(c,1.0);}'
-}));
-scene.add(sky);
-
+  fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 bot;varying vec3 vP;void main(){float h=normalize(vP).y;vec3 c=h>0.18?mix(mid,top,smoothstep(0.18,0.75,h)):mix(bot,mid,smoothstep(-0.08,0.18,h));gl_FragColor=vec4(c,1.0);}'})));
 var hemi=new THREE.HemisphereLight(0xcfe8ff,0x6a8f5a,0.95); scene.add(hemi);
-var sun=new THREE.DirectionalLight(0xfff2d8,2.4);
-sun.position.set(260,340,180); sun.castShadow=true;
-var shadowSize=isMobile?512:2048;
-sun.shadow.mapSize.set(shadowSize,shadowSize);
-sun.shadow.camera.left=-270;sun.shadow.camera.right=270;sun.shadow.camera.top=270;sun.shadow.camera.bottom=-270;
-sun.shadow.camera.near=50;sun.shadow.camera.far=1000;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.8;
-scene.add(sun);
+var sun=new THREE.DirectionalLight(0xfff2d8,2.4); sun.position.set(280,360,200); sun.castShadow=true;
+var shadowSize=isMobile?512:2048; sun.shadow.mapSize.set(shadowSize,shadowSize);
+sun.shadow.camera.left=-280;sun.shadow.camera.right=280;sun.shadow.camera.top=280;sun.shadow.camera.bottom=-280;
+sun.shadow.camera.near=50;sun.shadow.camera.far=1100;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.8; scene.add(sun);
 
-/* ============ helpers ============ */
-function stdMat(o){ /* Lambert on mobile: far cheaper lighting, same colours/textures/emissive */
-  if(isMobile){var c={};for(var k in o)if(k!=='roughness'&&k!=='metalness')c[k]=o[k];return new THREE.MeshLambertMaterial(c);}
-  return new THREE.MeshStandardMaterial(o);
-}
-function mat(color,rough){return stdMat({color:color,roughness:rough==null?0.9:rough,metalness:0.02});}
-var MAT={
-  grass:mat(0x5da24e,1), road:mat(0x4a4f57,1), plaza:mat(0xcbbfa8,1), sidewalk:mat(0xb9bec6,1),
-  white:mat(0xf4f4f4), dark:mat(0x333a44), trunk:mat(0x6b4a2f,1), red:mat(0xc0272d),
-  gold:mat(0xd4af37,0.45), steel:mat(0x9aa4ae,0.5), roof:mat(0x5a4a52,1), roofBlue:mat(0x3d5a80,1),
-  hedge:mat(0x2f7a3d,1), flower:mat(0xe86a92,1), flower2:mat(0xf2c14e,1)
-};
+function stdMat(o){if(isMobile){var c={};for(var k in o)if(k!=='roughness'&&k!=='metalness')c[k]=o[k];return new THREE.MeshLambertMaterial(c);}return new THREE.MeshStandardMaterial(o);}
+function mat(c,r){return stdMat({color:c,roughness:r==null?0.9:r,metalness:0.02});}
+var M={grass:mat(0x5da24e,1),road:mat(0x4a4f57,1),plaza:mat(0xc9c2b4,1),conc:mat(0xb9bec6,1),stone:mat(0x8f969c,1),
+white:mat(0xf2f0ea),cream:mat(0xe8e2d4),pink:mat(0xd98a7e),redBrick:mat(0xb5533c),darkRed:mat(0x9c3b32),
+roof:mat(0x5a4a52,1),roofGrey:mat(0x7d848c,1),rust:mat(0xa86a4a,1),orange:mat(0xe09a3e),blue:mat(0x2e6fb0),
+teal:mat(0x0fa3a8),trunk:mat(0x6b4a2f,1),leaf:mat(0x3e7d3a,1),leaf2:mat(0x5a9a48,1),hedge:mat(0x2f7a3d,1),
+steel:mat(0xb8c0c8,0.45),gold:mat(0xd4af37,0.45),red:mat(0xc0272d),yellow:mat(0xf2c14e),dark:mat(0x333a44),
+solar:mat(0x1d3a6e,0.35),water:mat(0x3d7a8a,0.3),soil:mat(0x8a6a4a,1),scaffold:mat(0x3f9a6a,1)};
 var boxGeo=new THREE.BoxGeometry(1,1,1);
-function box(w,h,d,material,x,y,z,parent){
-  var m=new THREE.Mesh(boxGeo,material); m.scale.set(w,h,d); m.position.set(x,y,z);
-  m.castShadow=!isMobile||(h>2&&Math.max(w,d)>9); m.receiveShadow=true; (parent||scene).add(m); return m;
-}
-function flat(w,d,material,x,z,y){
-  var m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),material);
-  m.rotation.x=-Math.PI/2; m.position.set(x,y||0.06,z); m.receiveShadow=true; scene.add(m); return m;
-}
-function canvasTex(w,h,draw){
-  var c=document.createElement('canvas'); c.width=w; c.height=h;
-  draw(c.getContext('2d'),w,h);
-  var t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=isMobile?1:4; return t;
-}
-/* window facade textures: day + night(lit) */
+function box(w,h,d,material,x,y,z,parent,ry){var m=new THREE.Mesh(boxGeo,material);m.scale.set(w,h,d);m.position.set(x,y,z);if(ry)m.rotation.y=ry;
+  m.castShadow=!isMobile||(h>2&&Math.max(w,d)>9);m.receiveShadow=true;(parent||scene).add(m);return m;}
+function flat(w,d,material,x,z,y,ry){var m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),material);m.rotation.x=-Math.PI/2;if(ry)m.rotation.z=ry;
+  m.position.set(x,y==null?0.06:y,z);m.receiveShadow=true;scene.add(m);return m;}
+function canvasTex(w,h,draw){var c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
+  var t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=isMobile?1:4;return t;}
 var facadeMats=[];
-function facade(base,cols,rows,accent){
-  function make(lit){
-    var ts=isMobile?0.5:1; return canvasTex(Math.round(cols*64*ts),Math.round(rows*64*ts),function(g,W,H){g.scale(ts,ts);
-      g.fillStyle=base; g.fillRect(0,0,W,H);
-      g.fillStyle=accent; g.fillRect(0,0,W,10); g.fillRect(0,H-14,W,14);
-      for(var r=0;r<rows;r++)for(var c=0;c<cols;c++){
-        var x=c*64+12,y=r*64+14;
-        g.fillStyle='rgba(0,0,0,.18)'; g.fillRect(x+3,y+4,40,38);           /* frame shadow */
-        var on=lit&&((r*7+c*13)%5<3);
-        var grad=g.createLinearGradient(x,y,x,y+38);
-        if(on){grad.addColorStop(0,'#ffe9a8');grad.addColorStop(1,'#ffb84d');}
-        else{grad.addColorStop(0,'#bfe0f2');grad.addColorStop(0.5,'#6fa8c8');grad.addColorStop(1,'#4a7ea6');}
-        g.fillStyle=grad; g.fillRect(x,y,40,38);
-        g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=3; g.strokeRect(x,y,40,38);
-        g.beginPath(); g.moveTo(x+20,y); g.lineTo(x+20,y+38); g.moveTo(x,y+19); g.lineTo(x+40,y+19);
-        g.lineWidth=2; g.stroke();
-      }
-    });
-  }
-  var m=stdMat({map:make(false),roughness:0.85});
-  facadeMats.push({m:m,day:m.map,night:make(true)});
-  return m;
-}
-function label(text,x,y,z,scale){
-  var tex=canvasTex(isMobile?256:512,isMobile?56:112,function(g,W,H){if(isMobile)g.scale(0.5,0.5);
-    g.fillStyle='rgba(8,28,54,.72)';
-    g.beginPath(); g.roundRect(6,14,W-12,H-28,34); g.fill();
-    g.strokeStyle='rgba(255,209,102,.9)'; g.lineWidth=4; g.stroke();
-    g.fillStyle='#fff'; g.font='bold 52px "Microsoft YaHei",sans-serif';
-    g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,W/2,H/2+2);
-  });
+function facade(base,cols,rows,accent,winCol){function make(lit){var ts=isMobile?0.5:1;
+  return canvasTex(Math.max(64,Math.round(cols*56*ts)),Math.max(64,Math.round(rows*56*ts)),function(g,W,H){g.scale(ts,ts);
+    var w=cols*56,h=rows*56;g.fillStyle=base;g.fillRect(0,0,w,h);
+    g.fillStyle=accent;for(var r=0;r<=rows;r++)g.fillRect(0,r*56-2,w,4);
+    for(var r2=0;r2<rows;r2++)for(var c=0;c<cols;c++){var x=c*56+9,y=r2*56+10;
+      var on=lit&&((r2*7+c*13)%5<3);var gr=g.createLinearGradient(x,y,x,y+36);
+      if(on){gr.addColorStop(0,'#ffe9a8');gr.addColorStop(1,'#ffb84d');}
+      else{gr.addColorStop(0,winCol||'#bfe0f2');gr.addColorStop(1,'#4a7ea6');}
+      g.fillStyle=gr;g.fillRect(x,y,38,36);g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=3;g.strokeRect(x,y,38,36);
+      g.beginPath();g.moveTo(x+19,y);g.lineTo(x+19,y+36);g.lineWidth=2;g.stroke();}});}
+  var m=stdMat({map:make(false),roughness:0.85});facadeMats.push({m:m,day:m.map,night:make(true)});return m;}
+function textPlane(text,w,h,fg,bg,fontPx){var tex=canvasTex(1024,Math.max(64,Math.round(1024*h/w)),function(g,W,H){
+  if(bg){g.fillStyle=bg;g.fillRect(0,0,W,H);}g.fillStyle=fg;g.font='bold '+(fontPx||120)+'px "Microsoft YaHei",sans-serif';
+  g.textAlign='center';g.textBaseline='middle';g.fillText(text,W/2,H/2);});
+  return new THREE.Mesh(new THREE.PlaneGeometry(w,h),stdMat({map:tex,transparent:!bg,roughness:0.8}));}
+function label(text,x,y,z,s){var tex=canvasTex(isMobile?256:512,isMobile?56:112,function(g,W,H){if(isMobile)g.scale(0.5,0.5);
+  g.fillStyle='rgba(8,28,54,.72)';g.beginPath();g.roundRect(6,14,500,84,34);g.fill();
+  g.strokeStyle='rgba(255,209,102,.9)';g.lineWidth=4;g.stroke();g.fillStyle='#fff';
+  g.font='bold 46px "Microsoft YaHei",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,58);});
   var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
-  sp.position.set(x,y,z); var s=scale||1; sp.scale.set(34*s,7.4*s,1); sp.renderOrder=5; scene.add(sp); return sp;
-}
-
-/* ============ ground, roads, plaza (layout per aerial photos) ============ */
-var ground=new THREE.Mesh(new THREE.PlaneGeometry(3600,3600),mat(0x4e8f43,1));
-ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
-flat(430,360,MAT.grass,10,0,0.05);
-flat(15,330,MAT.road,-58,0,0.16);                /* west road past dorm */
-flat(15,300,MAT.road,62,10,0.16);                /* east road by track */
-flat(300,14,MAT.road,10,104,0.16);               /* south road / gate */
-flat(280,12,MAT.road,0,-96,0.16);                /* north road */
-flat(86,58,MAT.plaza,52,96,0.24);                /* paved plaza SE, badminton markings */
-(function(){ /* badminton court lines on plaza */
-  var lm=mat(0xffffff);
-  [[52,96,44,30]].forEach(function(c){
-    box(c[2],0.08,0.35,lm,c[0],0.34,c[1]-c[3]/2); box(c[2],0.08,0.35,lm,c[0],0.34,c[1]+c[3]/2);
-    box(0.35,0.08,c[3],lm,c[0]-c[2]/2,0.16,c[1]); box(0.35,0.08,c[3],lm,c[0]+c[2]/2,0.16,c[1]);
-    box(0.35,0.08,c[3],lm,c[0],0.34,c[1]);
-  });
-})();
-(function(){
-  var dashMat=mat(0xf5d76e); var geo=new THREE.BoxGeometry(0.5,0.06,4);
-  var inst=new THREE.InstancedMesh(geo,dashMat,40); var m4=new THREE.Matrix4(); var i=0;
-  for(var z=-150;z<160&&i<40;z+=14){m4.setPosition(-58,0.12,z);inst.setMatrixAt(i++,m4);}
-  inst.count=i; scene.add(inst);
-})();
-
-/* ============ buildings ============ */
-var acGeo=new THREE.BoxGeometry(1.6,1.1,0.7);
-var acMat=mat(0xd8dde2,0.7);
-function building(o){
-  var g=new THREE.Group(); g.position.set(o.x,0,o.z); if(o.ry)g.rotation.y=o.ry; scene.add(g);
-  var cols=Math.max(4,Math.round(o.w/6)), rows=Math.max(2,Math.round(o.h/5.2));
-  var side=facade(o.color,cols,rows,o.accent||'#8a4b3a');
-  var end=facade(o.color,Math.max(3,Math.round(o.d/6)),rows,o.accent||'#8a4b3a');
-  var roofM=o.roof||MAT.roof;
-  var body=new THREE.Mesh(new THREE.BoxGeometry(o.w,o.h,o.d),[end,end,roofM,roofM,side,side]);
-  body.position.y=o.h/2; body.castShadow=true; body.receiveShadow=true; g.add(body);
-  /* parapet */
-  var pt=0.7,ph=1.1;
-  box(o.w+pt,ph,pt,roofM,0,o.h+ph/2,o.d/2,g); box(o.w+pt,ph,pt,roofM,0,o.h+ph/2,-o.d/2,g);
-  box(pt,ph,o.d+pt,roofM,o.w/2,o.h+ph/2,0,g); box(pt,ph,o.d+pt,roofM,-o.w/2,o.h+ph/2,0,g);
-  /* rooftop: stair house, water tank, vents */
-  box(o.w*0.22,3.4,o.d*0.5,mat(0xe8e2d8),-o.w*0.28,o.h+1.7,0,g);
-  var tank=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,3.6,14),MAT.steel);
-  tank.position.set(o.w*0.3,o.h+1.8,0); tank.castShadow=true; g.add(tank);
-  box(4,1.6,3,MAT.steel,o.w*0.05,o.h+0.8,o.d*0.22,g);
-  box(3,1.2,2.4,MAT.steel,o.w*0.38,o.h+0.6,-o.d*0.25,g);
-  /* entrance: steps + canopy + columns */
-  var ez=o.d/2;
-  for(var s=0;s<3;s++) box(14,0.45,1.6-s*0.35,MAT.sidewalk,0,0.22+s*0.42,ez+2.4-s*0.55,g);
-  box(16,0.5,5,mat(0x7a3b2e),0,5.4,ez+2.2,g);
-  [-7,7].forEach(function(cx){
-    var col=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,5.4,10),MAT.white);
-    col.position.set(cx,2.7,ez+4.2); col.castShadow=true; g.add(col);
-  });
-  box(10,4.6,0.4,mat(0x2c4a63,0.35),0,2.3,ez+0.15,g);      /* glass door */
-  /* AC outdoor units on facade */
-  var nAc=Math.min(26,cols*2);
-  var ac=new THREE.InstancedMesh(acGeo,acMat,nAc); var m4=new THREE.Matrix4(); var idx=0;
-  for(var i=0;i<nAc;i++){
-    var ax=-o.w/2+4+(i%cols)*(o.w-8)/Math.max(1,cols-1);
-    var ay=4.5+Math.floor(i/cols)*5.2;
-    if(ay>o.h-2)break;
-    m4.setPosition(ax,ay,ez+0.45); ac.setMatrixAt(idx++,m4);
-  }
-  ac.count=idx; ac.castShadow=!isMobile; g.add(ac);
-  /* flower beds at base */
-  box(o.w*0.8,0.8,2.2,MAT.hedge,0,0.4,ez+1.4,g);
-  var flInst=new THREE.InstancedMesh(new THREE.SphereGeometry(0.55,7,5),stdMat({color:0xffffff,roughness:1}),10);
-  var fm4=new THREE.Matrix4(),fc1=new THREE.Color(0xe86a92),fc2=new THREE.Color(0xf2c14e);
-  for(var f=0;f<10;f++){
-    fm4.setPosition(-o.w*0.36+f*o.w*0.08,1.0,ez+1.4); flInst.setMatrixAt(f,fm4);
-    flInst.setColorAt(f,f%2?fc1:fc2);
-  }
-  g.add(flInst);
-  if(o.name)label(o.name,o.x,o.h+11,o.z,o.labelScale||1);
-  return g;
-}
-/* west: tall white dorm, dark-red end walls, along field */
-var westDorm=building({x:-84,z:-18,w:118,d:23,h:36,color:'#f2f0ec',accent:'#8e3b34',roof:mat(0x9a8f88,1),ry:Math.PI/2,name:'学生宿舍',labelScale:1.05});
-[-60,60].forEach(function(dz){box(24.5,36.5,3,mat(0x8e3b34),-84,18.2,-18+dz);});
-box(25,2.2,122,mat(0x8e3b34),-84,37,-18); /* red roof band */
-/* north: pink building with rooftop sign */
-building({x:-14,z:-122,w:80,d:23,h:25,color:'#d99a92',accent:'#a85a52',roof:mat(0x8a7a72,1),name:'综合楼'});
-(function(){
-  var tex=canvasTex(900,120,function(c,W,H){
-    c.fillStyle='#f6f0ea';c.fillRect(0,0,W,H);c.fillStyle='#b03a30';
-    c.font='bold 72px "Microsoft YaHei",sans-serif';c.textAlign='center';c.textBaseline='middle';
-    c.fillText('熊家中学暨商贸中专',W/2,H/2+2);
-  });
-  var sign=new THREE.Mesh(new THREE.PlaneGeometry(46,6),stdMat({map:tex,roughness:0.7}));
-  sign.position.set(-14,29.5,-110.2); scene.add(sign);
-  box(47,6.6,0.6,MAT.white,-14,29.5,-110.7);
-})();
-/* north-east white building */
-building({x:86,z:-104,w:64,d:24,h:30,color:'#f0efec',accent:'#7a6a62',roof:mat(0xa89a8c,1),name:'教学楼（北）'});
-/* low orange-band building north of teaching block */
-(function(){
-  var g=building({x:104,z:-46,w:56,d:20,h:13,color:'#e8e4dc',accent:'#d98a2b',roof:mat(0x6b5a4e,1),name:'实训楼',labelScale:0.85});
-  box(57,3.2,21,mat(0xe09a2e),104,10.6,-46);
-})();
-/* east: dark-red teaching building, white bands, external stair towers */
-var teach=building({x:108,z:34,w:100,d:27,h:31,color:'#8e3b34',accent:'#f0e9e2',roof:mat(0x7c332c,1),ry:-Math.PI/2,name:'教学楼',labelScale:1.1});
-for(var fb=1;fb<6;fb++) box(28.2,0.85,101.2,MAT.white,108,fb*5.15,34); /* white floor bands */
-[-52,52].forEach(function(dz){ /* stair towers at both ends */
-  box(30,33,13,mat(0x8e3b34),108,16.5,34+dz);
-  for(var fb2=1;fb2<6;fb2++) box(30.6,0.8,13.6,MAT.white,108,fb2*5.5,34+dz);
-  box(32,1.4,15,mat(0x7c332c),108,33.6,34+dz);
-  for(var st=0;st<5;st++){ /* open external stair flights on west face */
-    var flight=box(3.2,0.5,11,mat(0xa34a40),91.5,3.4+st*5.5,34+dz+(dz<0?5:-5));
-    flight.rotation.x=(dz<0?1:-1)*0.62;
-  }
-});
-/* teaching entrance steps + courtyard big tree (west face) */
-for(var es=0;es<5;es++) box(3.2-es*0.3,0.5,20,MAT.sidewalk,90-es*1.1,0.25+es*0.45,34);
-flat(30,64,MAT.plaza,80,34,0.22);
-/* grey dorm east of teaching + long outdoor staircase between */
-building({x:158,z:34,w:88,d:21,h:33,color:'#7d838c',accent:'#5c626b',roof:mat(0x565c64,1),ry:-Math.PI/2,name:'学生宿舍'});
-(function(){
-  for(var i=0;i<16;i++) box(9,0.55,2.1,MAT.sidewalk,133,0.4+i*0.62,78-i*2.05);
-  box(0.4,1.6,36,MAT.steel,128.4,5.6,62).rotation.x=0.29;
-  box(0.4,1.6,36,MAT.steel,137.6,5.6,62).rotation.x=0.29;
-})();
-/* south-east low grey building with entrance steps */
-building({x:100,z:118,w:88,d:25,h:15,color:'#b9bcc0',accent:'#6e7278',roof:mat(0x8a8078,1),name:'综合楼（南）',labelScale:0.9});
-for(var ss=0;ss<4;ss++) box(26,0.5,2.2,MAT.sidewalk,100,0.25+ss*0.45,102-ss*1.2);
-/* construction corner NW: hoarding + tower crane */
-(function(){
-  box(52,4,1,mat(0xd8d2c4),-84,2,-92); box(1,4,44,mat(0xd8d2c4),-58,2,-112);
-  var ym=mat(0xe8a820,0.6);
-  box(2.2,58,2.2,ym,-96,29,-104);
-  box(64,2,2,ym,-68,57,-104); box(18,2,2,ym,-108,57,-104);
-  box(0.25,26,0.25,MAT.dark,-42,43,-104); box(3,3,3,MAT.dark,-42,29,-104);
-  label('在建工程',-84,24,-104,0.8);
-})();
-
-/* ============ gate ============ */
-(function(){
-  var g=new THREE.Group(); g.position.set(-58,0,118); g.rotation.y=0.5; scene.add(g);
-  [-13,13].forEach(function(x){
-    box(4.5,17,4.5,mat(0x9c3d34),x,8.5,0,g);
-    box(5.6,1.2,5.6,MAT.gold,x,17.6,0,g);
-    var ball=new THREE.Mesh(new THREE.SphereGeometry(1.5,16,12),MAT.gold);
-    ball.position.set(x,19.6,0); ball.castShadow=true; g.add(ball);
-  });
-  box(34,5.5,3.4,mat(0x8a352d),0,15.5,0,g);
-  var signTex=canvasTex(1400,200,function(c,W,H){
-    c.fillStyle='#7c2d24'; c.fillRect(0,0,W,H);
-    c.strokeStyle='#ffd166'; c.lineWidth=6; c.strokeRect(12,12,W-24,H-24);
-    c.fillStyle='#ffe9a8'; c.font='bold 92px "Microsoft YaHei",sans-serif';
-    c.textAlign='center'; c.textBaseline='middle';
-    c.fillText('熊家中学暨商贸中专',W/2,H/2+4);
-  });
-  [1.76,-1.76].forEach(function(z){
-    var sign=new THREE.Mesh(new THREE.PlaneGeometry(32,4.6),
-      stdMat({map:signTex,roughness:0.6}));
-    sign.position.set(0,15.5,z); if(z<0)sign.rotation.y=Math.PI; g.add(sign);
-  });
-  /* sliding fence gates */
-  [-7.5,7.5].forEach(function(x){
-    for(var i=0;i<9;i++)box(0.22,4.6,0.22,MAT.steel,x-3.6+i*0.9,2.3,0,g);
-    box(8,0.3,0.3,MAT.steel,x,4.5,0,g); box(8,0.3,0.3,MAT.steel,x,0.6,0,g);
-  });
-  label('校门',-58,26,118,0.9);
-})();
-
-/* perimeter wall + railing */
-(function(){
-  var wallM=mat(0xcbb9a0);
-  box(390,3.4,1.2,wallM,15,1.7,-148); box(1.2,3.4,300,wallM,-118,1.7,0); box(1.2,3.4,300,wallM,188,1.7,0);
-  box(150,3.4,1.2,wallM,-43,1.7,140); box(170,3.4,1.2,wallM,103,1.7,140);
-})();
-
-/* ============ flag plaza ============ */
-var flagMesh,flagBase;
-(function(){
-  box(16,1.2,16,MAT.sidewalk,30,0.6,96);
-  box(10,1.2,10,mat(0x9c3d34),30,1.7,96);
-  var pole=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.38,34,12),MAT.steel);
-  pole.position.set(30,18.5,96); pole.castShadow=!isMobile; scene.add(pole);
-  var ball=new THREE.Mesh(new THREE.SphereGeometry(0.85,16,12),MAT.gold);
-  ball.position.set(30,35.8,96); scene.add(ball);
-  var flagTex=canvasTex(300,200,function(c,W,H){
-    c.fillStyle='#de2910'; c.fillRect(0,0,W,H);
-    c.fillStyle='#ffde00';
-    function star(cx,cy,r,rot){
-      c.beginPath();
-      for(var i=0;i<10;i++){
-        var rr=i%2?r*0.42:r, a=rot+i*Math.PI/5-Math.PI/2;
-        var px=cx+Math.cos(a)*rr,py=cy+Math.sin(a)*rr;
-        i?c.lineTo(px,py):c.moveTo(px,py);
-      }
-      c.closePath(); c.fill();
-    }
-    star(52,52,30,0); star(104,26,11,0.4); star(118,56,11,0.7); star(118,92,11,0.2); star(104,120,11,0.5);
-  });
-  var geo=new THREE.PlaneGeometry(11,7.3,isMobile?12:22,isMobile?6:12);
-  flagBase=geo.attributes.position.array.slice();
-  flagMesh=new THREE.Mesh(geo,stdMat({map:flagTex,side:THREE.DoubleSide,roughness:0.8}));
-  flagMesh.position.set(35.8,31.6,96); flagMesh.castShadow=!isMobile; scene.add(flagMesh);
-  label('升旗广场',30,44,96,0.9);
-})();
-
-/* ============ sports field (center, courts inside track ends) ============ */
-(function(){
-  var tex=canvasTex(640,1152,function(c,W,H){
-    c.fillStyle='#b8433a'; c.fillRect(0,0,W,H);
-    /* striped green pitch */
-    for(var i=0;i<12;i++){c.fillStyle=i%2?'#43a854':'#379a49';c.fillRect(96,150+i*((H-300)/12),W-192,(H-300)/12);}
-    c.strokeStyle='rgba(255,255,255,.92)'; c.lineWidth=5;
-    c.strokeRect(120,330,W-240,H-660);
-    c.beginPath(); c.moveTo(120,H/2); c.lineTo(W-120,H/2); c.stroke();
-    c.beginPath(); c.arc(W/2,H/2,64,0,Math.PI*2); c.stroke();
-    c.strokeRect(W/2-110,330,220,110); c.strokeRect(W/2-110,H-440,220,110);
-    /* track lanes */
-    c.lineWidth=4;
-    for(var i=0;i<5;i++){
-      c.beginPath(); c.roundRect(24+i*17,24+i*17,W-48-i*34,H-48-i*34,190-i*14); c.stroke();
-    }
-    /* basketball courts inside both ends (blue-grey with red keys, as photos) */
-    [-1,1].forEach(function(end){
-      var cy=end<0?196:H-196;
-      c.fillStyle='#8fa3b8'; c.fillRect(150,cy-96,W-300,192);
-      c.fillStyle='#c25a4a';
-      c.fillRect(W/2-62,cy-96,124,58); c.fillRect(W/2-62,cy+38,124,58);
-      c.strokeStyle='#fff'; c.lineWidth=4; c.strokeRect(150,cy-96,W-300,192);
-      c.beginPath(); c.moveTo(150,cy); c.lineTo(W-150,cy); c.stroke();
-      c.beginPath(); c.arc(W/2,cy,34,0,Math.PI*2); c.stroke();
-    });
-  });
-  var field=new THREE.Mesh(new THREE.PlaneGeometry(98,178),
-    stdMat({map:tex,roughness:1}));
-  field.rotation.x=-Math.PI/2; field.position.set(0,0.3,0); field.receiveShadow=true; scene.add(field);
-  /* goals */
-  [-44,44].forEach(function(dz){
-    box(0.4,5,0.4,MAT.white,-9,2.5,dz); box(0.4,5,0.4,MAT.white,9,2.5,dz);
-    box(18.4,0.4,0.4,MAT.white,0,5,dz);
-  });
-  /* basketball hoops at both ends */
-  [-72,72].forEach(function(dz){
-    [-1,1].forEach(function(sgn){
-      box(0.5,7.6,0.5,MAT.dark,0,3.8,dz+sgn*13);
-      box(3.6,2.4,0.25,MAT.white,0,7,dz+sgn*11.6);
-    });
-  });
-  label('运动场',0,20,0);
-  /* LED screen NE side of track */
-  (function(){
-    var tex2=canvasTex(640,300,function(c,W,H){
-      var g=c.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1a6fd4');g.addColorStop(1,'#22b8e6');
-      c.fillStyle=g;c.fillRect(0,0,W,H);c.fillStyle='#fff';
-      c.font='bold 74px "Microsoft YaHei",sans-serif';c.textAlign='center';
-      c.fillText('青春飞扬',W/2,H/2-16);
-      c.font='bold 44px "Microsoft YaHei",sans-serif';c.fillText('熊家中学暨商贸中专',W/2,H/2+64);
-    });
-    box(1.2,13,1.2,MAT.dark,56,6.5,-58); box(1.2,13,1.2,MAT.dark,56,6.5,-34);
-    var scr=new THREE.Mesh(new THREE.PlaneGeometry(30,14),
-      stdMat({map:tex2,emissive:0x3366aa,emissiveMap:tex2,roughness:0.5}));
-    scr.position.set(55.4,15,-46); scr.rotation.y=-Math.PI/2; scene.add(scr);
-    box(1,15,32,MAT.dark,56.4,15,-46);
-  })();
-})();
-
-/* ============ trees / lamps / benches ============ */
-var treePos=[];
-(function(){
-  /* big landmark trees from photos */
-  [[-52,96,1.25],[58,58,1.15],[58,20,1.1],[52,-24,1.05],[72,34,1.15],[-66,128,1.1],[66,128,1.05]].forEach(function(t){
-    treePos.push(t);
-  });
-  for(var z=-130;z<=130;z+=27){treePos.push([-66,z]);treePos.push([66,z+10]);}
-  for(var x=-100;x<=170;x+=31){treePos.push([x,-104]);treePos.push([x,130]);}
-  for(var i=0;i<22;i++){
-    var x=-110+((i*83)%290), z=-140+((i*57)%270);
-    if(Math.abs(x)<58&&Math.abs(z)<98)continue;          /* field */
-    if(x>84&&x<176&&z>-16&&z<88)continue;                 /* teaching/dorm */
-    if(x<-64&&x>-104&&z>-86&&z<50)continue;               /* west dorm */
-    treePos.push([x,z]);
-  }
-  /* keep crowns off building facades/labels: drop trees inside building footprints + margin */
-  var noTree=[[-102,-52,-86,50],[-58,30,-140,-104],[42,130,-122,-86],[68,140,-64,-28],[86,130,-28,96],[140,176,-20,88],[48,152,100,136],[-78,-38,100,136]];
-  treePos=treePos.filter(function(p){
-    return !noTree.some(function(r){return p[0]>r[0]&&p[0]<r[1]&&p[1]>r[2]&&p[1]<r[3];});
-  });
-  var n=treePos.length;
-  var trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.42,0.6,4.6,8),MAT.trunk,n);
-  var crownGeo=new THREE.IcosahedronGeometry(1.85,1); /* crown roughly halved so trees stop covering buildings */
-  var crowns=new THREE.InstancedMesh(crownGeo,stdMat({roughness:1,flatShading:true}),n*3);
-  var m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),sc=new THREE.Vector3();
-  var palette=[0x2e7d32,0x43a047,0x66bb4a,0x1b6b3a,0x8bc34a,0xd98a3d].map(function(c){return new THREE.Color(c);});
-  treePos.forEach(function(p,i){
-    var s=(p[2]||1)*(0.8+((i*37)%50)/110);
-    m4.compose(v.set(p[0],2.3*s,p[1]),q.identity(),sc.set(s,s,s)); trunks.setMatrixAt(i,m4);
-    for(var k=0;k<3;k++){
-      var ox=(k-1)*1.0*s, oy=(5.6+k*1.35)*s, oz=((k%2)*2-1)*0.7*s, cs=s*(1-k*0.22);
-      e.set(0,i*1.3+k,0); q.setFromEuler(e);
-      m4.compose(v.set(p[0]+ox,oy,p[1]+oz),q,sc.set(cs,cs*0.92,cs));
-      crowns.setMatrixAt(i*3+k,m4);
-      crowns.setColorAt(i*3+k,palette[(i+k)%palette.length]);
-    }
-  });
-  trunks.castShadow=!isMobile; crowns.castShadow=true; /* crown shadow kept: 1 instanced draw */
-  scene.add(trunks); scene.add(crowns);
-})();
-
+  sp.position.set(x,y,z);var k=s||0.62;sp.scale.set(34*k,7.4*k,1);sp.renderOrder=5;scene.add(sp);return sp;}
+/* stairs: solid steps ascending toward -z local, then rotate group */
+function stairs(w,steps,rise,run,x,y,z,ry,material){var g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=ry||0;scene.add(g);
+  for(var i=0;i<steps;i++)box(w,rise*(i+1),run,material||M.conc,0,rise*(i+1)/2,-run*(i+0.5),g);return g;}
+function railing(x1,z1,x2,z2,y){var len=Math.hypot(x2-x1,z2-z1),ang=Math.atan2(x2-x1,z2-z1);
+  var g=new THREE.Group();g.position.set((x1+x2)/2,y,(z1+z2)/2);g.rotation.y=ang;scene.add(g);
+  box(0.09,0.09,len,M.steel,0,1.05,0,g);box(0.07,0.07,len,M.steel,0,0.55,0,g);
+  var n=Math.max(2,Math.round(len/2.2));for(var i=0;i<=n;i++)box(0.09,1.05,0.09,M.steel,0,0.52,-len/2+len*i/n,g);return g;}
+function building(x,z,w,d,h,faceMat,roofMat,ry){var g=new THREE.Group();g.position.set(x,0,z);if(ry)g.rotation.y=ry;scene.add(g);
+  var side=faceMat,top=roofMat||M.roof;
+  var m=new THREE.Mesh(boxGeo,[side,side,top,top,side,side]);m.scale.set(w,h,d);m.position.y=h/2;
+  m.castShadow=true;m.receiveShadow=true;g.add(m);
+  box(w+0.8,0.7,d+0.8,M.cream,0,h+0.2,0,g); /* parapet cap */
+  return g;}
+function acUnits(x,z,w,floors,ry){var g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry||0;scene.add(g);
+  var n=Math.floor(w/4);for(var f=0;f<floors;f++)for(var i=0;i<n;i++){if((i+f)%2)continue;
+    box(0.9,0.7,0.35,M.white,-w/2+2+i*4,2.2+f*3.6,0.2,g);}return g;}
+function tree(x,z,s,bare){var g=new THREE.Group();g.position.set(x,0,z);scene.add(g);s=s||1;
+  var tr=new THREE.Mesh(new THREE.CylinderGeometry(0.22*s,0.34*s,3.2*s,7),M.trunk);tr.position.y=1.6*s;tr.castShadow=!isMobile;g.add(tr);
+  if(bare){for(var i=0;i<7;i++){var br=new THREE.Mesh(new THREE.CylinderGeometry(0.05*s,0.11*s,3.4*s,5),M.trunk);
+    br.position.set(Math.cos(i*0.9)*1.1*s,(3.2+1.3)*s,Math.sin(i*0.9)*1.1*s);
+    br.rotation.z=Math.cos(i*0.9)*0.75;br.rotation.x=-Math.sin(i*0.9)*0.75;g.add(br);}return g;}
+  [[0,4.6,0,2.1],[1.3,3.9,0.5,1.5],[-1.3,4.0,-0.4,1.45],[0.2,5.6,-0.6,1.4]].forEach(function(p,i){
+    var c=new THREE.Mesh(new THREE.IcosahedronGeometry(p[3]*s,1),i%2?M.leaf2:M.leaf);
+    c.position.set(p[0]*s,p[1]*s,p[2]*s);c.castShadow=!isMobile||s>1.4;c.receiveShadow=true;g.add(c);});return g;}
 var lampHeads=[],lampLights=[];
-(function(){
-  var spots=[];
-  for(var z=-120;z<=130;z+=34){spots.push([-50,z]);spots.push([54,z+17]);}
-  for(var x=-90;x<=160;x+=50){spots.push([x,-100]);spots.push([x,112]);}
-  spots.push([16,80],[44,80],[16,112],[44,112]);
-  var poleGeo=new THREE.CylinderGeometry(0.16,0.22,8.5,8);
-  var poles=new THREE.InstancedMesh(poleGeo,MAT.dark,spots.length);
-  var m4=new THREE.Matrix4();
-  spots.forEach(function(p,i){m4.setPosition(p[0],4.25,p[1]);poles.setMatrixAt(i,m4);});
-  poles.castShadow=!isMobile; scene.add(poles);
-  var headGeo=new THREE.SphereGeometry(0.62,isMobile?8:12,isMobile?6:10);
-  var headMat=stdMat({color:0xf5f2e0,emissive:0x000000});
-  var heads=new THREE.InstancedMesh(headGeo,headMat,spots.length);
-  spots.forEach(function(p,i){
-    m4.setPosition(p[0],8.8,p[1]); heads.setMatrixAt(i,m4);
-    if(i%(isMobile?9:5)===0){
-      var pl=new THREE.PointLight(0xffc873,0,42,1.6);
-      pl.position.set(p[0],8.6,p[1]); pl.visible=false; /* hidden by day: zero shader cost */
-      scene.add(pl); lampLights.push(pl);
-    }
+function lamp(x,z){var g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+  var p=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.12,6,6),M.steel);p.position.y=3;g.add(p);
+  var hm=stdMat({color:0xf5f2e0,emissive:0x000000});var hd=new THREE.Mesh(new THREE.SphereGeometry(0.34,10,8),hm);
+  hd.position.y=6.1;g.add(hd);lampHeads.push(hd);
+  if(lampLights.length<(isMobile?3:8)){var l=new THREE.PointLight(0xffc873,0,55,1.6);l.position.set(x,6.2,z);l.visible=false;scene.add(l);lampLights.push(l);}}
+
+/* ===== ground / roads (north = -Z, field long axis E-W) ===== */
+var ground=new THREE.Mesh(new THREE.PlaneGeometry(2400,2400),mat(0x6a9a58,1));
+ground.rotation.x=-Math.PI/2;ground.position.y=-0.05;ground.receiveShadow=true;scene.add(ground);
+/* surrounding farmland patches (flat, low, never blocking) */
+for(var fi=0;fi<26;fi++){var fx=-330+((fi*97)%660),fz=(fi%2?1:-1)*(185+((fi*53)%130));
+  flat(70+((fi*31)%60),44,mat(fi%3?0x7fae56:0xa8b86a,1),fx,fz,0.0,(fi%5)*0.35);}
+flat(560,16,M.road,0,86,0.08);            /* south road 古城大道 */
+flat(15,430,M.road,124,-20,0.08);         /* east road */
+flat(560,3,M.conc,0,76.5,0.12);flat(3,430,M.conc,115.5,-20,0.12);
+for(var dx=-260;dx<270;dx+=14)flat(6,0.45,M.white,dx,86,0.14);
+for(var dz=-220;dz<190;dz+=14)flat(0.45,6,M.white,124,dz,0.14);
+/* campus aprons */
+flat(250,42,M.plaza,-5,-66,0.1);flat(60,120,M.plaza,92,0,0.1);flat(46,70,M.plaza,-104,0,0.1);
+
+/* ===== sports field: 170 x 90 m incl. track, canvas texture ===== */
+(function(){var tex=canvasTex(isMobile?1024:2048,isMobile?544:1088,function(g,W,H){
+  var sx=W/170,sz=H/90;function X(m){return (m+85)*sx;}function Z(m){return (m+45)*sz;}
+  g.fillStyle='#b8452f';g.fillRect(0,0,W,H);
+  /* track lanes: straights x -40..40, semicircles r=45 */
+  g.strokeStyle='rgba(255,255,255,.9)';
+  for(var lane=0;lane<=6;lane++){var r=45-lane*1.22;g.lineWidth=Math.max(2,sx*0.12);g.beginPath();
+    g.moveTo(X(-40),Z(-r));g.lineTo(X(40),Z(-r));g.arc(X(40),Z(0),r*sz,-Math.PI/2,Math.PI/2);
+    g.lineTo(X(-40),Z(r));g.arc(X(-40),Z(0),r*sz,Math.PI/2,Math.PI*1.5);g.stroke();}
+  /* striped pitch */
+  for(var i=0;i<14;i++){g.fillStyle=i%2?'#4da653':'#5cb85e';g.fillRect(X(-52.5+i*7.5),Z(-34),7.5*sx,68*sz);}
+  g.strokeStyle='#fff';g.lineWidth=Math.max(2,sx*0.14);
+  g.strokeRect(X(-52.5),Z(-34),105*sx,68*sz);
+  g.beginPath();g.moveTo(X(0),Z(-34));g.lineTo(X(0),Z(34));g.stroke();
+  g.beginPath();g.arc(X(0),Z(0),9.15*sx,0,Math.PI*2);g.stroke();
+  [-52.5,52.5].forEach(function(gx){var dir=gx<0?1:-1;
+    g.strokeRect(Math.min(X(gx),X(gx+dir*16.5)),Z(-20),16.5*sx,40*sz);
+    g.strokeRect(Math.min(X(gx),X(gx+dir*5.5)),Z(-9),5.5*sx,18*sz);});
+  /* basketball courts inside both ends */
+  [-68,68].forEach(function(cx){g.fillStyle='#5b84b8';g.fillRect(X(cx-14),Z(-15),28*sx,30*sz);
+    g.strokeStyle='#fff';g.strokeRect(X(cx-14),Z(-15),28*sx,30*sz);
+    g.beginPath();g.moveTo(X(cx),Z(-15));g.lineTo(X(cx),Z(15));g.stroke();
+    g.beginPath();g.arc(X(cx),Z(0),3.6*sx,0,Math.PI*2);g.stroke();
+    g.fillStyle='#c85a4a';g.fillRect(X(cx-14),Z(-4.5),5.8*sx,9*sz);g.fillRect(X(cx+8.2),Z(-4.5),5.8*sx,9*sz);});
   });
-  scene.add(heads); lampHeads.push(heads);
-  /* benches + flower planters along plaza */
-  for(var i=0;i<8;i++){
-    var bx=i%2?86:14, bz=78+Math.floor(i/2)*13;
-    box(5,0.35,1.6,mat(0x8a5a3b),bx,1.05,bz);
-    box(5,1.1,0.3,mat(0x8a5a3b),bx,1.8,bz+(bx>0?0.75:-0.75));
-    box(0.4,1,1.4,MAT.dark,bx-2,0.5,bz); box(0.4,1,1.4,MAT.dark,bx+2,0.5,bz);
-    box(4,1,4,MAT.hedge,bx,0.5,bz+6);
-  }
+  var m=new THREE.Mesh(new THREE.PlaneGeometry(170,90),stdMat({map:tex,roughness:1}));
+  m.rotation.x=-Math.PI/2;m.position.y=0.18;m.receiveShadow=true;scene.add(m);
+  /* goals + hoops */
+  [-52.5,52.5].forEach(function(gx){var g=new THREE.Group();g.position.set(gx,0,0);scene.add(g);
+    box(0.18,2.44,0.18,M.white,0,1.22,-3.66,g);box(0.18,2.44,0.18,M.white,0,1.22,3.66,g);
+    box(0.18,0.18,7.5,M.white,0,2.44,0,g);});
+  [-80,-56,56,80].forEach(function(hx){var g=new THREE.Group();g.position.set(hx,0,0);scene.add(g);
+    box(0.22,3.9,0.22,M.blue,0,1.95,0,g);box(0.12,1.05,1.8,M.white,hx<0?0.7:-0.7,3.45,0,g);});
+  label('操场',0,16,0,0.8);
 })();
 
-/* clouds (hills removed at user's request) */
+/* ===== south long building (guess: 综合楼) 110x18x21, solar roof ===== */
+(function(){var f=facade('#e9e4d8',26,6,'#b5533c');building(-32,63,110,18,21,f,M.roofGrey);
+  box(14,21.6,18.6,M.darkRed,-84,10.8,63);box(14,21.6,18.6,M.darkRed,20,10.8,63);
+  for(var i=0;i<4;i++){var p=box(16,0.25,7,M.solar,-62+i*20,22.2,63);p.rotation.x=0.32;}
+  stairs(10,5,0.36,0.9,-32,0,56.5,Math.PI);label('综合楼（南）',-32,27,63,0.7);})();
+/* ===== east building 18x95x21 ===== */
+(function(){var f=facade('#ece7db',22,6,'#b5533c');building(101,2,18,95,21,f,M.roofGrey);
+  box(18.6,21.6,13,M.darkRed,101,10.8,-38);box(18.6,21.6,13,M.darkRed,101,10.8,42);
+  stairs(8,5,0.36,0.9,94.5,0,2,-Math.PI/2);label('教学楼（东）',101,27,2,0.7);})();
+/* ===== NE white tower, light metal roof 46x28x29 ===== */
+(function(){var f=facade('#eef0ee',12,8,'#9aa4ae');building(104,-82,46,28,29,f,mat(0xc8d2d8,0.6));
+  var r=box(47,0.4,20,mat(0xd4dde2,0.55),104,30.2,-82);r.rotation.x=0.1;
+  label('宿舍楼（东北）',104,35,-82,0.7);})();
+/* ===== 立德教学楼 / 普教楼 west, red 5F, roof slogan ===== */
+(function(){var f=facade('#c46a58',13,5,'#f2ede4');var g=building(-104,-2,20,52,18,f,M.roof);
+  var sign=textPlane('善良  正直  活力  进取',46,3.4,'#d42a20',null,150);
+  sign.position.set(-93.6,20.2,-2);sign.rotation.y=Math.PI/2;scene.add(sign);
+  var name=textPlane('立德 普教楼',12,1.8,'#2050a0','#e8e2d4',130);
+  name.position.set(-93.8,3.4,-2);name.rotation.y=Math.PI/2;scene.add(name);
+  stairs(12,6,0.36,0.95,-90,0,-2,-Math.PI/2);acUnits(-93.7,-2,44,4,Math.PI/2);
+  label('立德教学楼',-104,24,-2,0.75);})();
+/* ===== 树人教学楼 pink courtyard 56x40x18, pond ===== */
+(function(){var f=facade('#d98a7e',14,5,'#ffffff');var cx=-66,cz=-84;
+  building(cx,cz-15,56,10,18,f,M.roof);building(cx,cz+15,56,10,18,f,M.roof);
+  building(cx-23,cz,10,20,18,f,M.roof);building(cx+23,cz,10,20,18,f,M.roof);
+  flat(36,20,M.plaza,cx,cz,0.22);
+  var pond=new THREE.Mesh(new THREE.CircleGeometry(5,20),M.water);
+  pond.rotation.x=-Math.PI/2;pond.position.set(cx-9,0.3,cz+5);pond.scale.set(1.6,0.75,1);scene.add(pond);
+  tree(cx+12,cz+6,0.9);tree(cx+15,cz-5,0.8);
+  var sign=textPlane('国家级重点',34,3.6,'#d42a20',null,170);
+  sign.position.set(cx,20.4,cz+20.6);scene.add(sign);
+  var name=textPlane('树人教学楼',14,2,'#2050a0','#e8e2d4',140);
+  name.position.set(cx,3.6,cz+20.7);scene.add(name);
+  stairs(14,7,0.36,0.95,cx,0,cz+26,0);acUnits(cx,cz+20.4,44,4,0);
+  label('树人教学楼',cx,25,cz,0.75);})();
+/* ===== stage + teal screen + flags, north side of field ===== */
+var flagMesh,flagBase;
+(function(){var sx=-22,sz=-53;
+  box(36,1.8,13,M.conc,sx,0.9,sz);                       /* platform */
+  stairs(30,6,0.3,0.85,sx,0,sz+9.2,Math.PI);            /* front steps */
+  box(30,8.5,1.2,M.dark,sx,6,sz-5.5);                   /* screen frame */
+  var scr=textPlane('聚梦想  向未来',28,6.8,'#ffffff','#0aa6b4',150);
+  scr.position.set(sx,6,sz-4.85);scene.add(scr);
+  var sub=textPlane('重庆市万州熊家中学 · 商贸中专',20,1.5,'#dff8fa',null,90);
+  sub.position.set(sx,3.4,sz-4.8);scene.add(sub);
+  box(34,0.5,4,M.roofGrey,sx,10.6,sz-5.5);              /* canopy slab */
+  [-15.5,15.5].forEach(function(off){box(0.35,8,0.35,M.steel,sx+off,5.8,sz-3.4);});
+  /* flag poles west of stage */
+  var cols=[0xffffff,0xd42a20,0x7ab8e8];
+  for(var i=0;i<3;i++){var px=sx-21+i*3.4;
+    var pole=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.13,13,7),M.steel);
+    pole.position.set(px,6.5,sz+3);pole.castShadow=!isMobile;scene.add(pole);
+    if(i===1){var seg=isMobile?12:22;
+      flagMesh=new THREE.Mesh(new THREE.PlaneGeometry(4.6,3,seg,isMobile?6:10),
+        stdMat({color:0xd42a20,side:THREE.DoubleSide,roughness:0.85}));
+      flagMesh.position.set(px+2.35,11.4,sz+3);flagMesh.castShadow=!isMobile;scene.add(flagMesh);
+      flagBase=flagMesh.geometry.attributes.position.array.slice();}
+    else{var fl=box(3.4,2.2,0.08,mat(cols[i]),px+1.75,11.6,sz+3);fl.rotation.y=0.25;}}
+  label('舞台',sx,15,sz,0.65);})();
+/* ===== 成蹊桥 terraces behind stage: 3 levels, yellow wall, stairs+railings ===== */
+(function(){var cx=8;
+  box(52,2,16,M.plaza,cx,1,-68);box(52,4.5,14,M.plaza,cx,2.25,-79);box(52,7,14,M.plaza,cx,3.5,-90);
+  box(52,0.5,1,M.stone,cx,2.2,-60.2);box(52,0.5,1,M.stone,cx,4.7,-72.2);
+  var wall=textPlane('成蹊桥 · 文化墙',30,3.2,'#5a3a10','#e8a81c',120);
+  wall.position.set(cx,3.4,-71.6);scene.add(wall);
+  stairs(12,7,0.32,0.9,cx-14,0,-57.5,0);                 /* ground -> L1 */
+  stairs(12,8,0.32,0.9,cx+2,2,-71,0);                    /* L1 -> L2 */
+  stairs(12,8,0.32,0.9,cx-8,4.5,-82,0);                  /* L2 -> L3 */
+  stairs(7,14,0.32,0.85,cx+29,0,-76,Math.PI/2);          /* side flight */
+  railing(cx-26,-60.4,cx-21,-60.4,2);railing(cx-7,-60.4,cx+26,-60.4,2);
+  railing(cx-26,-72.4,cx-5,-72.4,4.5);railing(cx+9,-72.4,cx+26,-72.4,4.5);
+  railing(cx-26,-83.4,cx-15,-83.4,7);railing(cx-1,-83.4,cx+26,-83.4,7);
+  for(var i=0;i<6;i++)box(6,0.9,1.6,M.hedge,cx-20+i*8.4,2.45,-62.5);
+  tree(cx-20,-88,0.85);tree(cx+20,-88,0.85);
+  label('成蹊桥观景台',cx,13.5,-84,0.75);})();
+/* ===== teacher dorm white/blue balconies, rust canopy 56x16x22 ===== */
+(function(){var f=facade('#eef0ea',15,6,'#c8c8c0','#2e6fb0');var cx=52,cz=-104;
+  building(cx,cz,56,16,21.6,f,M.roofGrey);
+  for(var fl=0;fl<5;fl++)for(var i=0;i<4;i++)
+    box(7,2.6,1.8,M.white,cx-20+i*13.4,3.4+fl*3.6,cz+8.8);
+  var canopy=box(58,0.3,19,M.rust,cx,23.4,cz);canopy.rotation.x=0.07;
+  [-16,16].forEach(function(off){box(5,0.3,3,M.red,cx+off,3.1,cz+9.6);
+    stairs(5,4,0.36,0.9,cx+off,0,cz+12.5,Math.PI);});
+  acUnits(cx,cz+8.4,50,5,0);label('教师宿舍楼',cx,28,cz,0.75);})();
+/* ===== canteen 知辛楼 orange gable, 6 silver columns, wide steps ===== */
+(function(){var cx=-14,cz=-112;var f=facade('#e8e2d4',11,2,'#2e6fb0');
+  building(cx,cz,42,20,8.5,f,M.orange);
+  /* gable prism via rotated box pair */
+  var g1=box(43,0.5,12.5,M.orange,cx,10.6,cz-4.6);g1.rotation.x=0.42;
+  var g2=box(43,0.5,12.5,M.orange,cx,10.6,cz+4.6);g2.rotation.x=-0.42;
+  var tri=textPlane('知辛楼',10,2.2,'#2e6a4a','#f2ede0',150);
+  tri.position.set(cx,5.2,cz+10.2);scene.add(tri);
+  box(7,4.6,0.3,M.blue,cx,2.3,cz+10.15);box(7,4.6,0.3,M.blue,cx+14,2.3,cz+10.15);
+  for(var i=0;i<6;i++){var col=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,8.5,12),M.steel);
+    col.position.set(cx-17.5+i*7,4.25,cz+13);col.castShadow=true;scene.add(col);}
+  box(44,0.7,5,M.cream,cx,8.8,cz+12);                   /* portico slab */
+  stairs(40,9,0.34,0.95,cx,0,cz+21,Math.PI,M.stone);    /* wide steps */
+  label('大食堂 · 知辛楼',cx,16,cz,0.75);})();
+/* ===== construction site + NE red complex + plaza ===== */
+(function(){box(30,0.6,24,M.soil,58,0.3,-66);
+  for(var i=0;i<5;i++)for(var j=0;j<4;j++)box(0.7,7,0.7,M.conc,46+i*6,3.5,-75+j*6);
+  box(30,0.5,24,M.conc,58,7.2,-66);
+  box(31,6.5,0.4,M.scaffold,58,3.6,-53.8);box(31,6.5,0.4,M.scaffold,58,3.6,-78.2);
+  var craneM=mat(0xf2b81c,0.6);box(1.2,34,1.2,craneM,76,17,-66);
+  box(34,1,1,craneM,62,33.5,-66);box(0.15,12,0.15,M.dark,48,27,-66);box(2.4,1.6,2.4,M.conc,48,20.5,-66);
+  label('在建楼',58,13,-66,0.6);
+  var f=facade('#b56a58',12,6,'#f2ede4');
+  building(72,-112,40,18,21.6,f,M.roof);building(96,-104,18,34,18,f,M.roof);
+  label('综合楼（北）',80,27,-108,0.65);
+  flat(34,30,M.plaza,84,-58,0.14);
+  for(var t=0;t<5;t++)tree(72+t*6,-66+(t%2)*14,0.85);})();
+/* ===== gate SE: stone wall, calligraphy, turnstiles, guard, bare tree, canopies ===== */
+(function(){var gx=76,gz=62;
+  flat(52,26,M.plaza,gx,gz+4,0.16);
+  box(30,4.6,1.6,M.stone,gx-24,2.3,gz);                  /* name wall */
+  var n1=textPlane('熊家中学',13,3,'#2b2b2b',null,170);n1.position.set(gx-31,2.4,gz+0.85);scene.add(n1);
+  var n2=textPlane('商贸中专',13,3,'#2b2b2b',null,170);n2.position.set(gx-16,2.4,gz+0.85);scene.add(n2);
+  var badge=new THREE.Mesh(new THREE.CylinderGeometry(1.25,1.25,0.25,24),M.red);
+  badge.rotation.x=Math.PI/2;badge.position.set(gx-23.5,2.5,gz+0.9);scene.add(badge);
+  box(30,0.7,2.2,M.dark,gx-24,4.95,gz);
+  for(var i=0;i<5;i++)box(0.9,1.15,2.4,M.steel,gx+2+i*2.2,0.58,gz);   /* turnstiles */
+  box(9,1.5,0.5,M.steel,gx-5,0.75,gz);                                /* retractable gate */
+  for(var b=0;b<6;b++)box(0.18,1.5,0.18,M.dark,gx-9+b*1.6,0.75,gz);
+  box(13,5.5,10,M.stone,gx+19,2.75,gz);                               /* guard house */
+  box(14,0.6,11,M.roofGrey,gx+19,5.8,gz);
+  box(4,2.2,0.3,M.dark,gx+15,3,gz+5.1);
+  stairs(16,4,0.32,0.9,gx+4,0,gz+9,Math.PI);
+  tree(gx-14,gz-9,1.9,true);                                          /* big bare tree */
+  /* white canopy shelters along east road */
+  for(var c=0;c<6;c++){var cz2=44-c*9;
+    box(4.6,0.22,6.5,mat(0xeef4f6,0.4),88,3.6,cz2);
+    [[-2,-2.8],[2,-2.8],[-2,2.8],[2,2.8]].forEach(function(o){box(0.16,3.6,0.16,M.steel,88+o[0],1.8,cz2+o[1]);});}
+  label('校门',gx,11,gz,0.7);})();
+/* trees / lamps / hedges (kept off facades) */
+(function(){var pts=[[-88,52],[-60,52],[34,52],[52,40],[-88,-40],[-52,-46],[38,-46],[66,-44],
+  [-120,30],[-120,-34],[112,58],[112,-52],[-40,-122],[24,-122],[92,-128],[-96,-66]];
+  pts.forEach(function(p,i){tree(p[0],p[1],0.95+(i%3)*0.18);});
+  for(var i=0;i<8;i++)lamp(-84+i*24,50);
+  for(var j=0;j<5;j++)lamp(90,-36+j*20);
+  for(var h=0;h<7;h++)box(8,0.9,1.6,M.hedge,-72+h*16,0.45,73.5);})();
+/* clouds (no hills) */
 var clouds=[];
-(function(){
-  var cm=stdMat({color:0xffffff,roughness:1,transparent:true,opacity:0.92,flatShading:true});
-  for(var i=0;i<(isMobile?7:14);i++){
-    var g=new THREE.Group();
-    var puffs=isMobile?2+(i%2):3+(i%3);
-    for(var k=0;k<puffs;k++){
-      var s=new THREE.Mesh(new THREE.IcosahedronGeometry(16+((i+k*7)%18),isMobile?0:1),cm);
-      s.position.set(k*22-puffs*10,(k%2)*6,(k%3)*8); s.scale.y=0.45; g.add(s);
-    }
-    g.position.set(-700+((i*197)%1400),215+((i*53)%90),-620+((i*149)%1100));
-    scene.add(g); clouds.push(g);
-  }
-})();
-
-/* ============ little people walking ============ */
-var people=[];
-(function(){
-  var skin=mat(0xf2c9a0),hairM=mat(0x2b2b2b);
-  var clothes=[0x3d6bd8,0xe8e8e8,0xd84a4a,0x3da86b,0xf2c14e,0x7a5fd0,0x2b3a55];
-  var paths=[
-    {pts:[[-52,132],[-52,-110]],speed:7},{pts:[[56,-100],[56,120]],speed:6},
-    {pts:[[-90,112],[150,112]],speed:8},{pts:[[150,-100],[-90,-100]],speed:6.5},
-    {pts:[[14,80],[86,80],[86,112],[14,112]],speed:5.5,loop:true},
-    {pts:[[-40,-72],[40,-72],[40,72],[-40,72]],speed:9,loop:true},
-    {pts:[[76,84],[76,-16]],speed:6},{pts:[[-70,60],[-70,-80]],speed:7}
-  ];
-  paths.forEach(function(path,pi){
-    for(var j=0;j<2;j++){
-      var g=new THREE.Group();
-      var body=new THREE.Mesh(new THREE.CapsuleGeometry(0.85,1.7,3,isMobile?7:10),mat(clothes[(pi+j*3)%clothes.length]));
-      body.position.y=2.15; body.castShadow=!isMobile; g.add(body);
-      var head=new THREE.Mesh(new THREE.SphereGeometry(0.72,isMobile?9:14,isMobile?7:12),skin);
-      head.position.y=4.15; head.castShadow=!isMobile; g.add(head);
-      var hair=new THREE.Mesh(new THREE.SphereGeometry(0.76,isMobile?9:14,isMobile?6:10,0,Math.PI*2,0,Math.PI*0.55),hairM);
-      hair.position.y=4.28; g.add(hair);
-      var legL=box(0.5,1.5,0.5,mat(0x33415c),-0.42,0.75,0,g);
-      var legR=box(0.5,1.5,0.5,mat(0x33415c),0.42,0.75,0,g);
-      legL.geometry=boxGeo; legR.geometry=boxGeo;
-      scene.add(g);
-      people.push({g:g,path:path,seg:0,t:j*0.45,legL:legL,legR:legR,phase:pi*2+j*3});
-    }
-  });
-})();
-function updatePeople(dt,now){
-  people.forEach(function(p){
-    var pts=p.path.pts;
-    var a=pts[p.seg], b=pts[(p.seg+1)%pts.length];
-    var dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
-    p.t+=dt*p.path.speed/len;
-    if(p.t>=1){
-      p.t=0; p.seg++;
-      if(p.seg>=pts.length-1&&!p.path.loop){p.path.pts.reverse();p.seg=0;}
-      if(p.seg>=pts.length)p.seg=0;
-      a=pts[p.seg]; b=pts[(p.seg+1)%pts.length]; dx=b[0]-a[0]; dz=b[1]-a[1];
-    }
-    p.g.position.set(a[0]+dx*p.t,Math.abs(Math.sin(now*0.009+p.phase))*0.14,a[1]+dz*p.t);
-    p.g.rotation.y=Math.atan2(dx,dz);
-    var swing=Math.sin(now*0.011+p.phase)*0.55;
-    p.legL.rotation.x=swing; p.legR.rotation.x=-swing;
-  });
-}
-
+(function(){var cm=stdMat({color:0xffffff,transparent:true,opacity:0.92,roughness:1});
+  var n=isMobile?7:12;for(var i=0;i<n;i++){var g=new THREE.Group();
+    for(var j=0;j<4;j++){var s=new THREE.Mesh(new THREE.SphereGeometry(9+((i+j)%3)*4,10,8),cm);
+      s.position.set(j*11-16,((i+j)%2)*3,((j*7)%9)-4);s.scale.y=0.45;g.add(s);}
+    g.position.set(-620+i*105,150+((i*37)%60),-260+((i*83)%480));scene.add(g);clouds.push(g);}})();
+/* ground height for walk mode (terraces / stage / canteen steps / gate) */
+function groundH(x,z){
+  if(x>-18&&x<34&&z>-97&&z<-83)return 7;
+  if(x>-18&&x<34&&z>=-83&&z<-72)return 4.5;
+  if(x>-18&&x<34&&z>=-72&&z<-60)return 2;
+  if(x>-40&&x<-4&&z>-60&&z<-46)return 1.8;
+  if(x>-34&&x<6&&z>=-102&&z<-88)return Math.max(0,3.1-(z+88)*0.22);
+  if(x>48&&x<104&&z>54&&z<76)return 0.3;
+  return 0;}
 /* ============ controls: orbit / walk ============ */
 var mode='orbit';
-var orbit={target:new THREE.Vector3(15,8,0),theta:0.65,phi:0.95,radius:470};
-var walk={pos:new THREE.Vector3(-72,0,140),yaw:2.6,pitch:0.34,dist:17,face:2.6,phase:0,moving:0};
+var orbit={target:new THREE.Vector3(0,6,-14),theta:0.55,phi:0.92,radius:360};
+var walk={pos:new THREE.Vector3(80,0,74),yaw:Math.PI,pitch:0.32,dist:9,face:Math.PI,phase:0,moving:0};
 var walkFov=60,walkSpeedMul=1,targetDist=null;
 /* visible player character for third-person walk mode */
 var player=(function(){
@@ -599,7 +402,7 @@ var player=(function(){
     var s=new THREE.Mesh(boxGeo,shoe); s.scale.set(0.55,0.28,0.95);
     s.position.set(0,-1.55,0.18); s.castShadow=true; leg.add(s);
   });
-  g.visible=false; scene.add(g);
+  g.scale.set(0.34,0.34,0.34); g.visible=false; scene.add(g);
   return {g:g,legL:legL,legR:legR,armL:armL,armR:armR};
 })();
 var tween=null;
@@ -616,19 +419,19 @@ function applyWalk(){
      forward (view dir on ground) f=(sin yaw, cos yaw); camera sits at pos - f*dist */
   var fx=Math.sin(walk.yaw),fz=Math.cos(walk.yaw);
   var hd=walk.dist*Math.cos(walk.pitch);
-  camera.position.set(walk.pos.x-fx*hd,walk.pos.y+2.2+walk.dist*Math.sin(walk.pitch),walk.pos.z-fz*hd);
-  camera.lookAt(walk.pos.x,walk.pos.y+3.4,walk.pos.z);
-  player.g.position.set(walk.pos.x,walk.pos.y+Math.abs(Math.sin(walk.phase))*0.16*walk.moving,walk.pos.z);
+  camera.position.set(walk.pos.x-fx*hd,walk.pos.y+1.1+walk.dist*Math.sin(walk.pitch),walk.pos.z-fz*hd);
+  camera.lookAt(walk.pos.x,walk.pos.y+1.6,walk.pos.z);
+  player.g.position.set(walk.pos.x,walk.pos.y+Math.abs(Math.sin(walk.phase))*0.06*walk.moving,walk.pos.z);
   player.g.rotation.y=walk.face;
   var swing=Math.sin(walk.phase)*0.65*walk.moving;
   player.legL.rotation.x=swing; player.legR.rotation.x=-swing;
   player.armL.rotation.x=-swing*0.85; player.armR.rotation.x=swing*0.85;
 }
 var VIEWS={
-  gate:{target:[-50,10,112],theta:0.7,phi:1.15,radius:150},
-  field:{target:[0,4,0],theta:2.6,phi:0.95,radius:260},
-  teach:{target:[96,14,34],theta:-1.25,phi:1.05,radius:190},
-  all:{target:[15,8,0],theta:0.65,phi:0.85,radius:560}
+  gate:{target:[66,4,56],theta:0.45,phi:1.12,radius:105},
+  field:{target:[0,3,0],theta:2.7,phi:0.9,radius:230},
+  teach:{target:[-52,8,-70],theta:0.15,phi:1.0,radius:175},
+  all:{target:[0,6,-14],theta:0.55,phi:0.78,radius:430}
 };
 function goView(name){
   var v=VIEWS[name]; if(!v)return;
@@ -644,7 +447,7 @@ function setMode(m){
   mode=m;
   modeBtn.textContent=m==='orbit'?'步行模式':'俯瞰模式';
   modeBtn.classList.toggle('on',m==='walk');
-  if(m==='walk'){walk.pos.set(-72,0,140);walk.yaw=2.6;walk.face=2.6;walk.pitch=0.34;walk.dist=17;targetDist=null;walk.moving=0;}
+  if(m==='walk'){walk.pos.set(80,0,74);walk.yaw=Math.PI;walk.face=Math.PI;walk.pitch=0.32;walk.dist=9;targetDist=null;walk.moving=0;}
   player.g.visible=(m==='walk');
   camera.fov=(m==='walk')?walkFov:55; camera.updateProjectionMatrix();
   document.getElementById('joy').classList.toggle('show',m==='walk'&&isMobile);
@@ -722,7 +525,7 @@ el.addEventListener('pointermove',function(e){
       targetRadius=Math.max(45,Math.min(900,base*pinchD/d)); /* smoothed in loop, no per-event jump */
     }else if(d>0&&pinchD>0&&mode==='walk'){
       var bd=targetDist==null?walk.dist:targetDist;
-      targetDist=Math.max(8,Math.min(34,bd*pinchD/d));
+      targetDist=Math.max(4,Math.min(22,bd*pinchD/d));
     }
     if(d>0)pinchD=d;
     return; /* pinch never rotates: this was the flicker/jitter source */
@@ -741,7 +544,7 @@ el.addEventListener('pointermove',function(e){
 el.addEventListener('wheel',function(e){
   e.preventDefault(); tween=null;
   if(mode==='orbit')orbit.radius=Math.max(45,Math.min(900,orbit.radius*(1+Math.sign(e.deltaY)*0.09)));
-  else{targetDist=null;walk.dist=Math.max(8,Math.min(34,walk.dist+Math.sign(e.deltaY)*1.6));}
+  else{targetDist=null;walk.dist=Math.max(4,Math.min(22,walk.dist+Math.sign(e.deltaY)*1.1));}
 },{passive:false});
 
 /* virtual joystick (mobile walk mode); desktop uses WASD */
@@ -775,7 +578,6 @@ addEventListener('resize',function(){
 /* freeze matrices of everything static (buildings/trees/lamps/...): big CPU saving per frame */
 (function(){
   var dyn=new Set();
-  people.forEach(function(p){p.g.traverse(function(o){dyn.add(o);});});
   player.g.traverse(function(o){dyn.add(o);});
   clouds.forEach(function(c){c.traverse(function(o){dyn.add(o);});});
   dyn.add(flagMesh);
@@ -824,16 +626,14 @@ function animate(){
     var pos=flagMesh.geometry.attributes.position;
     for(var i=0;i<pos.count;i++){
       var x=flagBase[i*3],y=flagBase[i*3+1];
-      var k=(x+5.5)/11;
-      pos.setZ(i,Math.sin(x*0.85-now*0.008)*0.85*k+Math.sin(y*1.4-now*0.006)*0.22*k);
+      var k=(x+2.3)/4.6;
+      pos.setZ(i,Math.sin(x*1.7-now*0.008)*0.4*k+Math.sin(y*2.2-now*0.006)*0.12*k);
     }
     pos.needsUpdate=true;
     if(!isMobile)flagMesh.geometry.computeVertexNormals();
   }
   if(!isMobile||frameNo%2===0)
     clouds.forEach(function(c,i){c.position.x+=dt*(isMobile?2:1)*(2.2+i*0.14);if(c.position.x>820)c.position.x=-820;});
-  if(!isMobile)updatePeople(dt,now);
-  else if(frameNo%2===0)updatePeople(dt*2,now); /* NPCs at half rate, same speed */
   if(tween){
     tween.t+=dt/1.25;
     var k=tween.t>=1?1:1-Math.pow(1-tween.t,3);
@@ -848,7 +648,7 @@ function animate(){
       walk.dist+=(targetDist-walk.dist)*0.35;
       if(Math.abs(targetDist-walk.dist)<0.05){walk.dist=targetDist;targetDist=null;}
     }
-    var sp=19*walkSpeedMul*((keys.ShiftLeft||keys.ShiftRight)?2.2:1);
+    var sp=7.5*walkSpeedMul*((keys.ShiftLeft||keys.ShiftRight)?2.2:1);
     /* camera-relative ground axes: forward f, right r = f rotated -90deg (exact screen right) */
     var fx=Math.sin(walk.yaw),fz=Math.cos(walk.yaw);
     var rx=-Math.cos(walk.yaw),rz=Math.sin(walk.yaw);
@@ -859,8 +659,9 @@ function animate(){
     var mx=fx*iz+rx*ix, mz=fz*iz+rz*ix;
     walk.pos.x+=mx*sp*dt;
     walk.pos.z+=mz*sp*dt;
-    walk.pos.x=Math.max(-260,Math.min(260,walk.pos.x));
-    walk.pos.z=Math.max(-240,Math.min(280,walk.pos.z));
+    walk.pos.x=Math.max(-190,Math.min(190,walk.pos.x));
+    walk.pos.z=Math.max(-175,Math.min(150,walk.pos.z));
+    walk.pos.y+=(groundH(walk.pos.x,walk.pos.z)-walk.pos.y)*Math.min(1,dt*7);
     walk.moving+=(Math.min(1,il)-walk.moving)*Math.min(1,dt*10); /* ease anim in/out */
     if(il>0.01){
       walk.phase+=dt*sp*0.42*Math.min(1,il+0.3);
