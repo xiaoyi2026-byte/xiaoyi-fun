@@ -4994,7 +4994,7 @@ showLoad('正在准备校园模型…',2);
     },30);
   }
   showLoad('正在下载校园模型… 5%',5);
-  fetch('campus.glb?v=20261229b').then(function(r){
+  fetch('campus.glb?v=20261229c').then(function(r){
     if(!r.ok)throw new Error('HTTP '+r.status);
     var total=+r.headers.get('Content-Length')||0;
     if(!r.body||!r.body.getReader)return r.arrayBuffer();
