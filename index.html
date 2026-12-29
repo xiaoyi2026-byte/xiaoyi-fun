@@ -4934,10 +4934,10 @@ var facadeMats=[]; /* night handled by lighting in v3 */
   var tri=textPlane('知辛楼',10,2.2,'#2e6a4a','#f2ede0',150);setPos(tri,98,5.8,-114.4);tri.rotation.y=-MA;scene.add(tri);
   var n1=textPlane('熊家中学',13,3,'#2b2b2b',null,170);setPos(n1,45,2.4,62.9);n1.rotation.y=-MA;scene.add(n1);
   var n2=textPlane('商贸中专',13,3,'#2b2b2b',null,170);setPos(n2,60,2.4,62.9);n2.rotation.y=-MA;scene.add(n2);
-  label('操场',0,16,0,0.8);label('综合楼',-32,27,63,0.7);label('实训楼',105,29,4,0.7);
-  label('女生寝室',54,37,-98,0.7);label('立德教学楼',-104,24,-2,0.75);label('树人教学楼（南楼）',-66,25,-84,0.7);
-  label('舞台',-22,15,-53,0.65);label('成蹊桥观景台',8,13.5,-84,0.75);label('教师宿舍楼',2,30,-128,0.75);
-  label('大食堂 · 知辛楼',98,18,-128,0.75);label('小食堂（在建）',56,13,-54,0.65);label('树人教学楼（北楼）',116,29,-92,0.7);
+  label('操场',0,16,0,0.8);label('综合楼',-32,28.5,63,0.7);label('实训楼',105,30,4,0.7);
+  label('女生寝室',54,44,-98,0.7);label('立德教学楼',-104,26,-2,0.75);label('树人教学楼（南楼）',-66,29.5,-84,0.7);
+  label('舞台',-22,15,-53,0.65);label('成蹊桥观景台',8,13.5,-84,0.75);label('教师宿舍楼',2,38,-128,0.75);
+  label('大食堂 · 知辛楼',98,26,-128,0.75);label('小食堂（在建）',56,18,-54,0.65);label('树人教学楼（北楼）',116,36,-92,0.7);
   label('校门',76,11,62,0.7);
 })();
 /* lamp glows + waving flag + clouds (dynamic overlays) */
@@ -4994,7 +4994,7 @@ showLoad('正在准备校园模型…',2);
     },30);
   }
   showLoad('正在下载校园模型… 5%',5);
-  fetch('campus.glb?v=20261229d').then(function(r){
+  fetch('campus.glb?v=20261229e').then(function(r){
     if(!r.ok)throw new Error('HTTP '+r.status);
     var total=+r.headers.get('Content-Length')||0;
     if(!r.body||!r.body.getReader)return r.arrayBuffer();
@@ -5010,44 +5010,19 @@ showLoad('正在准备校园模型…',2);
 })();
 function groundH(wx,wz){
   var x=(MCA*wx+MSA*wz)/MS, z=(-MSA*wx+MCA*wz)/MS;
-  if(x>-18&&x<34&&z>-97&&z<-83)return 7;
+  if(z<-119&&x>-40&&x<140)return 8;
+  if(z<-97&&x>-40&&x<150)return 7;
+  if(x>28&&x<84&&z>=-75&&z<-33)return 5;
+  if(x>-102&&x<-30&&z>=-110&&z<-58)return 4.5;
+  if(x>-18&&x<34&&z>=-97&&z<-83)return 7;
   if(x>-18&&x<34&&z>=-83&&z<-72)return 4.5;
   if(x>-18&&x<34&&z>=-72&&z<-60)return 2;
   if(x>-40&&x<-4&&z>-60&&z<-46)return 1.8;
-  if(x>-34&&x<6&&z>=-102&&z<-88)return Math.max(0,3.1-(z+88)*0.22);
+  if(x>-121&&x<-87&&z>=-34&&z<30)return 2;
+  if(x>85&&x<125&&z>=-65&&z<65)return 1;
+  if(x>-105&&x<45&&z>=46&&z<80)return 1.5;
   if(x>48&&x<104&&z>54&&z<76)return 0.3;
   return 0;}
-/* ============ controls: orbit / walk ============ */
-var mode='orbit';
-var orbit={target:new THREE.Vector3(0,6,0),theta:-0.35,phi:0.92,radius:360};
-var walk={pos:new THREE.Vector3(-9.6,0,89.9),yaw:Math.PI-MA,pitch:0.32,dist:9,face:Math.PI,phase:0,moving:0};
-var walkFov=60,walkSpeedMul=1,targetDist=null;
-/* visible player character for third-person walk mode */
-var player=(function(){
-  var g=new THREE.Group();
-  var skin=mat(0xf2c9a0),shirt=mat(0xd84a4a),pants=mat(0x2b3a55),hairM=mat(0x2b2b2b),shoe=mat(0xf2f2f2);
-  var body=new THREE.Mesh(new THREE.CapsuleGeometry(0.88,1.55,4,12),shirt);
-  body.position.y=2.45; body.castShadow=true; g.add(body);
-  var pack=box(1.15,1.5,0.55,mat(0xf2c14e),0,2.6,-0.95,g); /* backpack behind (-z local) */
-  var head=new THREE.Mesh(new THREE.SphereGeometry(0.74,16,12),skin);
-  head.position.y=4.35; head.castShadow=true; g.add(head);
-  var hair=new THREE.Mesh(new THREE.SphereGeometry(0.79,16,10,0,Math.PI*2,0,Math.PI*0.55),hairM);
-  hair.position.y=4.48; g.add(hair);
-  var cap=box(0.95,0.16,0.7,mat(0xffd166),0,4.78,0.72,g); /* cap brim facing +z (move dir) */
-  function limb(x,y,len,w,material){
-    var pivot=new THREE.Group(); pivot.position.set(x,y,0); g.add(pivot);
-    var m=new THREE.Mesh(boxGeo,material); m.scale.set(w,len,w);
-    m.position.y=-len/2; m.castShadow=true; pivot.add(m); return pivot;
-  }
-  var legL=limb(-0.42,1.62,1.55,0.52,pants), legR=limb(0.42,1.62,1.55,0.52,pants);
-  var armL=limb(-1.12,3.25,1.45,0.42,shirt), armR=limb(1.12,3.25,1.45,0.42,shirt);
-  [legL,legR].forEach(function(leg){
-    var s=new THREE.Mesh(boxGeo,shoe); s.scale.set(0.55,0.28,0.95);
-    s.position.set(0,-1.55,0.18); s.castShadow=true; leg.add(s);
-  });
-  g.scale.set(0.323,0.323,0.323) /* total height 5.27*0.323=1.70m exactly */; g.visible=false; scene.add(g);
-  return {g:g,legL:legL,legR:legR,armL:armL,armR:armR};
-})();
 var tween=null;
 function applyOrbit(){
   var sp=Math.sin(orbit.phi),y=Math.cos(orbit.phi);
@@ -5316,7 +5291,7 @@ function animate(){
       walk.dist+=(targetDist-walk.dist)*0.35;
       if(Math.abs(targetDist-walk.dist)<0.05){walk.dist=targetDist;targetDist=null;}
     }
-    var sp=(mode==='fly'?26:7.5)*walkSpeedMul*((keys.ShiftLeft||keys.ShiftRight)?2.2:1);
+    var sp=(mode==='fly'?26:5)*walkSpeedMul*((keys.ShiftLeft||keys.ShiftRight)?2.2:1);
     /* camera-relative ground axes: forward f, right r = f rotated -90deg (exact screen right) */
     var fx=Math.sin(walk.yaw),fz=Math.cos(walk.yaw);
     var rx=-Math.cos(walk.yaw),rz=Math.sin(walk.yaw);
