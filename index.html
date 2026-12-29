@@ -4931,13 +4931,13 @@ var facadeMats=[]; /* night handled by lighting in v3 */
   var scr=textPlane('聚梦想  向未来',27,6.4,'#ffffff',null,170);setPos(scr,-22,6.4,-57.6);scr.rotation.y=-MA;scene.add(scr);
   var sub=textPlane('重庆市万州熊家中学 · 商贸中专',20,1.5,'#dff8fa',null,90);setPos(sub,-22,3.6,-57.55);sub.rotation.y=-MA;scene.add(sub);
   var wall=textPlane('成蹊桥 · 文化墙',28,2.8,'#5a3a10',null,120);setPos(wall,8,3.4,-71.2);wall.rotation.y=-MA;scene.add(wall);
-  var tri=textPlane('知辛楼',10,2.2,'#2e6a4a','#f2ede0',150);setPos(tri,44,5.2,-91.4);tri.rotation.y=-MA;scene.add(tri);
+  var tri=textPlane('知辛楼',10,2.2,'#2e6a4a','#f2ede0',150);setPos(tri,98,5.8,-114.4);tri.rotation.y=-MA;scene.add(tri);
   var n1=textPlane('熊家中学',13,3,'#2b2b2b',null,170);setPos(n1,45,2.4,62.9);n1.rotation.y=-MA;scene.add(n1);
   var n2=textPlane('商贸中专',13,3,'#2b2b2b',null,170);setPos(n2,60,2.4,62.9);n2.rotation.y=-MA;scene.add(n2);
-  label('操场',0,16,0,0.8);label('综合楼',-32,27,63,0.7);label('实训楼',101,27,2,0.7);
-  label('女生寝室',108,35,-76,0.7);label('立德教学楼',-104,24,-2,0.75);label('树人教学楼（南楼）',-66,25,-84,0.7);
-  label('舞台',-22,15,-53,0.65);label('成蹊桥观景台',8,13.5,-84,0.75);label('教师宿舍楼',-14,28,-112,0.75);
-  label('大食堂 · 知辛楼',44,16,-102,0.75);label('小食堂（在建）',58,12,-66,0.65);label('树人教学楼（北楼）',82,27,-116,0.7);
+  label('操场',0,16,0,0.8);label('综合楼',-32,27,63,0.7);label('实训楼',105,29,4,0.7);
+  label('女生寝室',54,37,-98,0.7);label('立德教学楼',-104,24,-2,0.75);label('树人教学楼（南楼）',-66,25,-84,0.7);
+  label('舞台',-22,15,-53,0.65);label('成蹊桥观景台',8,13.5,-84,0.75);label('教师宿舍楼',2,30,-128,0.75);
+  label('大食堂 · 知辛楼',98,18,-128,0.75);label('小食堂（在建）',56,13,-54,0.65);label('树人教学楼（北楼）',116,29,-92,0.7);
   label('校门',76,11,62,0.7);
 })();
 /* lamp glows + waving flag + clouds (dynamic overlays) */
@@ -4994,7 +4994,7 @@ showLoad('正在准备校园模型…',2);
     },30);
   }
   showLoad('正在下载校园模型… 5%',5);
-  fetch('campus.glb?v=20261229c').then(function(r){
+  fetch('campus.glb?v=20261229d').then(function(r){
     if(!r.ok)throw new Error('HTTP '+r.status);
     var total=+r.headers.get('Content-Length')||0;
     if(!r.body||!r.body.getReader)return r.arrayBuffer();
